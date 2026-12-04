@@ -13,6 +13,13 @@ dependencies = [
     "pyjwt>=2.15.1",
     "argon2-cffi>=25.1.0",
     "pydantic[email]>=2.14.4",
+    "cryptography>=50.0.2",
+    "httpx>=0.29.0",
+    "sqlglot>=30.36.0",
+    "pgvector>=0.5.1",
+    "prometheus-client>=0.26.0",
+    "aiosqlite>=0.22.1",
+    "aiomysql>=0.3.2",
 ]
 
 [dependency-groups]
@@ -20,9 +27,34 @@ dev = [
     "httpx>=0.29.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
+ignore = [
+    "S101",   # assert is fine in tests
+    "S608",   # we build SQL deliberately; inputs are validated/quoted
+    "S311",   # random is used for retry jitter, not crypto
+    "B008",   # FastAPI's Depends() in defaults
+    "RUF001", "RUF002", "RUF003",  # unicode in strings/comments (e.g. "…")
+    "SIM108",
+    "E501",   # the formatter owns line length; long prompt strings are intentional
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S107", "S324", "B017"]
+"eval/**" = ["E501"]
+
+[tool.ruff.format]
+quote-style = "double"

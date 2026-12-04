@@ -1,8 +1,6 @@
-"""
-/api/workspaces: list/create workspaces and add members.
+"""/api/workspaces: list and create the caller's workspaces, add members.
 
-Listing and creating are per-USER (no X-Workspace-Id needed). Adding a member is
-inside a workspace, so it uses the membership + role dependencies.
+Listing and creating are per user (no X-Workspace-Id); adding members is workspace-scoped.
 """
 
 import uuid
@@ -23,7 +21,6 @@ router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
 async def list_workspaces(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ) -> list[WorkspaceOut]:
-    # A JOIN returning (Workspace, role) pairs: only workspaces this user belongs to.
     rows = await db.execute(
         select(Workspace, WorkspaceMember.role)
         .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
@@ -46,9 +43,7 @@ async def create_workspace(
     return WorkspaceOut(id=workspace.id, name=workspace.name, role=Role.owner)
 
 
-@router.post(
-    "/{workspace_id}/members", response_model=MemberOut, status_code=status.HTTP_201_CREATED
-)
+@router.post("/{workspace_id}/members", response_model=MemberOut, status_code=status.HTTP_201_CREATED)
 async def add_member(
     workspace_id: uuid.UUID,
     body: MemberAdd,

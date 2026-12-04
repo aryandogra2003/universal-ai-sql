@@ -16,12 +16,7 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# --- Project wiring -----------------------------------------------------------
-# 1. The DB URL comes from our Settings (.env), not alembic.ini, so there is exactly
-#    one place to configure it. ("%" must be doubled: the ini parser treats it specially.)
-# 2. target_metadata = all our tables. `alembic revision --autogenerate` diffs this
-#    against the live DB and writes the migration. Importing app.models registers
-#    every model (see app/models/__init__.py).
+# The URL comes from app Settings (single source of truth); "%" is escaped for configparser.
 from app.core.config import get_settings  # noqa: E402
 from app.models import Base  # noqa: E402
 

@@ -1,14 +1,4 @@
-"""
-API schemas (Pydantic) vs models (SQLAlchemy) — two different jobs:
-
-  models/  = how data is STORED (tables, columns, foreign keys)
-  schemas/ = what goes OVER THE WIRE (request bodies, responses)
-
-Keeping them separate is what stops `password_hash` from ever leaking into a
-response: UserOut simply doesn't have that field. FastAPI validates every request
-body against its schema (422 if wrong) and filters every response through
-`response_model`, dropping any field the schema doesn't list.
-"""
+"""Request/response bodies for /api/auth. Responses never include password hashes."""
 
 import uuid
 from datetime import datetime
@@ -17,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class RegisterIn(BaseModel):
-    email: EmailStr  # validates the format, e.g. rejects "bob@"
+    email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=1, max_length=200)
 
@@ -29,12 +19,10 @@ class LoginIn(BaseModel):
 
 class TokenOut(BaseModel):
     access_token: str
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105  (OAuth2 token type, not a secret)
 
 
 class UserOut(BaseModel):
-    # from_attributes: allow building this from an ORM object (user.email, ...)
-    # instead of only from a dict.
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

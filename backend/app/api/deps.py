@@ -1,23 +1,10 @@
-"""
-Shared dependencies: who is calling, and what may they do? (Module 2)
+"""Request dependencies: authentication, workspace membership, and role checks.
 
-DEPENDENCY INJECTION with `Depends`
-  A route declares what it needs as parameters:
-      async def list_connections(member: WorkspaceMember = Depends(require_role(Role.viewer)))
-  FastAPI calls the dependency first (and ITS dependencies, recursively), then passes
-  the result in. If a dependency raises HTTPException, the route never runs.
-  The chain used by almost every route from Module 3 on:
+Dependency chain used by workspace-scoped routes:
 
-      get_db ─┐
-              ├─> get_current_user ──> get_membership ──> require_role(min)
-      token ──┘        (401)          (X-Workspace-Id: 400/404)    (403)
+    get_current_user (401) -> get_membership (400/404) -> require_role(min) (403)
 
-  Within one request FastAPI caches each dependency, so get_db runs ONCE and every
-  step above shares the same session.
-
-401 vs 403
-  401 Unauthorized = "I don't know who you are" (no/bad/expired token) -> log in again.
-  403 Forbidden    = "I know who you are, and you may not do this"     -> wrong role.
+FastAPI caches dependencies per request, so all of them share one DB session.
 """
 
 import uuid
@@ -26,13 +13,14 @@ from collections.abc import Awaitable, Callable
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import HTTPConnection
 
+from app.connectors import ConnectionManager
 from app.core.db import get_db
 from app.core.security import decode_access_token
 from app.models import ROLE_RANK, Role, User, WorkspaceMember
 
-# HTTPBearer reads "Authorization: Bearer <token>" and adds the "Authorize" button to /docs.
-# auto_error=False: we raise our own 401 with a consistent message instead of its 403.
+# auto_error=False so we return a consistent 401 instead of HTTPBearer's default 403.
 _bearer = HTTPBearer(auto_error=False)
 
 
@@ -50,16 +38,14 @@ async def get_current_user(
     user_id = decode_access_token(creds.credentials)
     if user_id is None:
         raise unauthorized
-    # db.get(Model, pk): fetch by primary key (uses the session's cache first).
     user = await db.get(User, user_id)
-    # A valid token for a deleted/deactivated user must not work.
     if user is None or not user.is_active:
         raise unauthorized
     return user
 
 
 async def get_membership(
-    x_workspace_id: uuid.UUID | None = Header(default=None),  # header "X-Workspace-Id"
+    x_workspace_id: uuid.UUID | None = Header(default=None),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> WorkspaceMember:
@@ -68,18 +54,18 @@ async def get_membership(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "X-Workspace-Id header is required")
     member = await db.get(WorkspaceMember, (x_workspace_id, user.id))
     if member is None:
-        # 404, not 403: don't confirm to outsiders that a workspace id exists.
+        # 404 rather than 403: don't confirm to non-members that the workspace exists.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
     return member
 
 
-def require_role(min_role: Role) -> Callable[..., Awaitable[WorkspaceMember]]:
-    """Dependency FACTORY: require_role(Role.admin) returns a new dependency that allows
-    admin and anything ranked above it (owner). Usage:
+def get_connection_manager(conn: HTTPConnection) -> ConnectionManager:
+    """The app-wide connector cache, created in create_app(). Works for HTTP and WebSocket."""
+    return conn.app.state.connection_manager
 
-        @router.post("/connections")
-        async def create(member: WorkspaceMember = Depends(require_role(Role.analyst))): ...
-    """
+
+def require_role(min_role: Role) -> Callable[..., Awaitable[WorkspaceMember]]:
+    """Dependency factory: allow `min_role` and any higher role."""
 
     async def checker(member: WorkspaceMember = Depends(get_membership)) -> WorkspaceMember:
         if ROLE_RANK[member.role] < ROLE_RANK[min_role]:

@@ -1,28 +1,17 @@
-# Local infrastructure (Docker Compose)
-#   Instead of installing Postgres on Windows, we run it in a container.
-#   This file describes the containers ("services") and Docker starts them all with:
-#       docker compose up -d        (-d = run in background)
-#       docker compose ps           (see status / health)
-#       docker compose logs appdb   (see a service's logs)
-#       docker compose down         (stop; data is KEPT in the volume)
+# Universal AI SQL - local infrastructure and the full stack.
 #
-# KEY IDEAS
-#   image       - which prebuilt container to run (like "which program to install")
-#   environment - env vars the image reads on first start (user, password, db name)
-#   ports       - "HOST:CONTAINER". Your laptop's port -> the port inside the container.
-#                 Postgres listens on 5432 inside. Without this mapping, your FastAPI app
-#                 (running on Windows, outside Docker) could not reach it.
-#   volumes     - containers are disposable; the volume is where data survives restarts.
-#   healthcheck - a command Docker runs repeatedly to know if the service is READY,
-#                 not just "started". (Postgres takes a few seconds to accept connections.)
+#   docker compose up -d                      databases only (develop with uvicorn + vite)
+#   docker compose --profile app up -d --build    the whole product on http://localhost:8080 (WEB_PORT)
+#   docker compose --profile mysql up -d      also start the MySQL sample database
 #
-# The values below must MATCH APP_DATABASE_URL in backend/.env:
-#   postgresql+asyncpg://app:app@localhost:5432/appdb
-#                        user:password@host:port/database
+#   appdb             application database (Postgres 16 + pgvector), :5432
+#   customerdb        Chinook sample "customer" database, :5433 (inside the network: customerdb:5432)
+#   customerdb-mysql  Chinook on MySQL 8.4, :3307 (profile "mysql")
+#   migrate/backend/web  the app (profile "app"); configuration comes from backend/.env
 
 services:
   appdb:
-    image: pgvector/pgvector:pg16 # Postgres 16 + pgvector (owner/name:tag)
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
@@ -32,68 +21,86 @@ services:
     volumes:
       - appdb_data:/var/lib/postgresql/data
     healthcheck:
-      # pg_isready is a tiny tool shipped with Postgres: exit code 0 = ready.
       test: ["CMD-SHELL", "pg_isready -U app -d appdb"]
       interval: 5s
       timeout: 3s
       retries: 10
 
-  # ---------------------------------------------------------------------------
-  # Module 0 · Step 4 — the "customer" database (Chinook sample data)
-  #
-  # This plays the role of a CUSTOMER's database: the thing our product connects
-  # to and answers questions about. It is a separate server from appdb on purpose:
-  #   appdb      = OUR data (users, connections, history)  -> we own the schema
-  #   customerdb = THEIR data (music store sales)           -> we only read it
-  #
-  # NEW CONCEPTS
-  #   /docker-entrypoint-initdb.d/
-  #       The official Postgres image runs every *.sql file in this folder, ONCE,
-  #       the very first time it starts with an EMPTY data volume.
-  #       Our script (docker/customerdb/chinook.sql) creates a database named
-  #       `chinook` with 11 tables and loads the rows.
-  #   Bind mount  "./local/path:/path/in/container:ro"
-  #       Makes a file from your laptop appear inside the container.
-  #       `:ro` = read-only (the container can't modify your file).
-  #       Compare with appdb's NAMED volume (appdb_data), which Docker manages.
-  #   Host port conflicts
-  #       Two containers can both listen on 5432 *inside* (each has its own
-  #       network), but your laptop has only ONE port 5432. So the host side
-  #       must differ.
-  #
-  # YOUR JOB: fill in TODO D-G.
-  # ---------------------------------------------------------------------------
   customerdb:
-    # TODO D: plain Postgres 16, no pgvector needed here.
-    # Hint: official images are just name:tag, e.g. redis:7 -> postgres:??
     image: postgres:16
     environment:
       POSTGRES_USER: chinook
       POSTGRES_PASSWORD: chinook
-      # Without this, the default DB is named after the user ("chinook"), init scripts
-      # run connected to it, and chinook.sql's "DROP DATABASE chinook" fails.
-      # The script creates the `chinook` database itself.
+      # chinook.sql drops and creates the `chinook` database itself, so the init
+      # connection must use a different database.
       POSTGRES_DB: postgres
     ports:
-      # TODO E: expose the container's 5432 on host port 5433.
       - "5433:5432"
     volumes:
-      # TODO F: bind-mount the Chinook script into the init folder, read-only.
-      # Source:      ./docker/customerdb/chinook.sql
-      # Destination: /docker-entrypoint-initdb.d/chinook.sql
-      # Format:      source:destination:ro
       - ./docker/customerdb/chinook.sql:/docker-entrypoint-initdb.d/chinook.sql:ro
-      # TODO G: give it its own named volume for data (like appdb_data above),
-      # mounted at the same data path appdb uses. Remember to declare it at the bottom.
       - chinookdb_data:/var/lib/postgresql/data
     healthcheck:
-      # Checks the `chinook` DB specifically: it only exists after the script ran.
+      # `chinook` exists only once the init script has finished.
       test: ["CMD-SHELL", "pg_isready -U chinook -d chinook"]
       interval: 5s
       timeout: 3s
       retries: 20
 
+  customerdb-mysql:
+    profiles: ["mysql"]
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root-dev-only
+      MYSQL_USER: chinook
+      MYSQL_PASSWORD: chinook
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./docker/customerdb-mysql:/docker-entrypoint-initdb.d:ro
+      - chinook_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -uchinook -pchinook -e 'SELECT 1 FROM Chinook.Track LIMIT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  migrate:
+    profiles: ["app"]
+    build: ./backend
+    env_file: backend/.env
+    environment: &backend-env
+      APP_DATABASE_URL: postgresql+asyncpg://app:app@appdb:5432/appdb
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      ENVIRONMENT: production
+      LOG_JSON: "true"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      appdb:
+        condition: service_healthy
+
+  backend:
+    profiles: ["app"]
+    build: ./backend
+    env_file: backend/.env
+    environment: *backend-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # reach Ollama running on the host
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    profiles: ["app"]
+    build: ./frontend
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   appdb_data:
-  # TODO G (part 2): declare the customerdb volume name here.
   chinookdb_data:
+  chinook_mysql_data:

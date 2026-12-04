@@ -1,9 +1,14 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { RequireAuth } from './components/RequireAuth'
-import { ComingSoon } from './pages/ComingSoon'
+import { Ask } from './pages/Ask'
+import { Audit } from './pages/Audit'
+import { Connections } from './pages/Connections'
+import { History } from './pages/History'
 import { Login } from './pages/Login'
 import { Register } from './pages/Register'
+import { SchemaBrowser } from './pages/SchemaBrowser'
+import { WorkspaceProvider } from './workspace/WorkspaceContext'
 
 export default function App() {
   return (
@@ -13,30 +18,19 @@ export default function App() {
 
       {/* Everything below requires a signed-in user. */}
       <Route element={<RequireAuth />}>
-        <Route element={<Layout />}>
+        <Route
+          element={
+            <WorkspaceProvider>
+              <Layout />
+            </WorkspaceProvider>
+          }
+        >
           <Route index element={<Navigate to="/ask" replace />} />
-          <Route
-            path="/ask"
-            element={
-              <ComingSoon
-                title="Ask your database"
-                module="Modules 6–8"
-                what="Type a question, watch each pipeline step run live, then see the SQL, results table, chart and summary."
-              />
-            }
-          />
-          <Route
-            path="/connections"
-            element={<ComingSoon title="Connections" module="Module 3" what="Add, test and remove customer database connections." />}
-          />
-          <Route
-            path="/schema"
-            element={<ComingSoon title="Schema" module="Module 4" what="Browse discovered tables, columns and foreign-key relationships." />}
-          />
-          <Route
-            path="/history"
-            element={<ComingSoon title="History" module="Module 8" what="Past questions, generated SQL and outcomes, with one-click re-run." />}
-          />
+          <Route path="/ask" element={<Ask />} />
+          <Route path="/connections" element={<Connections />} />
+          <Route path="/schema" element={<SchemaBrowser />} />
+          <Route path="/history" element={<History />} />
+          <Route path="/audit" element={<Audit />} />
           <Route path="*" element={<Navigate to="/ask" replace />} />
         </Route>
       </Route>

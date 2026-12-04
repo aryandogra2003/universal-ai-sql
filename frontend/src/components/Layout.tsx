@@ -2,18 +2,22 @@ import { useQueryClient } from '@tanstack/react-query'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useMe } from '../api/auth'
 import { session } from '../api/client'
+import type { Role } from '../api/types'
+import { useWorkspace } from '../workspace/WorkspaceContext'
 import { HealthBadge } from './HealthBadge'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 
-const nav = [
+const nav: { to: string; label: string; icon: string; minRole?: Role }[] = [
   { to: '/ask', label: 'Ask', icon: '💬' },
+  { to: '/history', label: 'History', icon: '🕘' },
   { to: '/connections', label: 'Connections', icon: '🔌' },
   { to: '/schema', label: 'Schema', icon: '🗂️' },
-  { to: '/history', label: 'History', icon: '🕘' },
+  { to: '/audit', label: 'Audit log', icon: '🛡️', minRole: 'admin' },
 ]
 
 export function Layout() {
   const me = useMe()
+  const { can } = useWorkspace()
   const qc = useQueryClient()
   const navigate = useNavigate()
 
@@ -32,7 +36,7 @@ export function Layout() {
         </div>
         <WorkspaceSwitcher />
         <nav className="flex flex-1 flex-col gap-1">
-          {nav.map((n) => (
+          {nav.filter((n) => !n.minRole || can(n.minRole)).map((n) => (
             <NavLink
               key={n.to}
               to={n.to}

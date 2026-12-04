@@ -56,11 +56,15 @@ async def test_add_member_and_role_rules(client: AsyncClient):
     assert r.status_code == 409
 
     # A viewer can't add members -> 403.
-    r = await client.post(url, json={"email": "outsider@example.com", "role": "viewer"}, headers=viewer | in_ws)
+    r = await client.post(
+        url, json={"email": "outsider@example.com", "role": "viewer"}, headers=viewer | in_ws
+    )
     assert r.status_code == 403
 
     # A non-member gets 404 (we don't confirm the workspace exists).
-    r = await client.post(url, json={"email": "viewer@example.com", "role": "viewer"}, headers=outsider | in_ws)
+    r = await client.post(
+        url, json={"email": "viewer@example.com", "role": "viewer"}, headers=outsider | in_ws
+    )
     assert r.status_code == 404
 
     # Missing header -> 400.
@@ -84,15 +88,11 @@ async def test_admin_cannot_grant_owner(client: AsyncClient):
 
 
 async def test_viewer_cannot_use_an_analyst_route(client: AsyncClient):
-    """Module 2 'done when': a viewer gets 403 on a route that creates things.
-
-    Module 3's POST /api/connections doesn't exist yet, so we mount a stand-in route
-    protected exactly the way it will be: Depends(require_role(Role.analyst)).
-    """
+    """require_role works on an arbitrary route, independent of any real endpoint."""
     app = create_app()
     app.dependency_overrides[get_db] = _override_get_db
 
-    @app.post("/test/create-connection")
+    @app.post("/test/analyst-only")
     async def fake_create(member=Depends(require_role(Role.analyst))):
         return {"ok": True}
 
@@ -107,5 +107,5 @@ async def test_viewer_cannot_use_an_analyst_route(client: AsyncClient):
     )
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
-        assert (await c.post("/test/create-connection", headers=viewer | in_ws)).status_code == 403
-        assert (await c.post("/test/create-connection", headers=owner | in_ws)).status_code == 200
+        assert (await c.post("/test/analyst-only", headers=viewer | in_ws)).status_code == 403
+        assert (await c.post("/test/analyst-only", headers=owner | in_ws)).status_code == 200

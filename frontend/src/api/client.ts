@@ -1,17 +1,14 @@
-import { mockFetch } from './mock'
-
-export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
-export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
-
 /**
- * Endpoints the real backend already implements. These always hit the backend,
- * even in mock mode. Grows as backend modules are finished.
+ * Backend base URL. Empty means "same origin" (production, behind the nginx proxy);
+ * in development it points at the API server, e.g. http://localhost:8000.
  */
-const LIVE_PREFIXES = [
-  '/api/health', // Module 0
-  '/api/auth', // Module 2
-  '/api/workspaces', // Module 2
-]
+export const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
+
+/** WebSocket URL for an API path, on the same host as API_URL (or this page). */
+export function wsUrl(path: string): string {
+  const base = API_URL || window.location.origin
+  return base.replace(/^http/, 'ws') + path
+}
 
 // --- Session storage --------------------------------------------------------
 const TOKEN_KEY = 'token'
@@ -30,8 +27,6 @@ export const session = {
 
 /** Fired when the backend says our token is no longer valid; RequireAuth listens. */
 export const LOGOUT_EVENT = 'auth:logout'
-
-export const isLive = (path: string) => LIVE_PREFIXES.some((p) => path.startsWith(p))
 
 export class ApiError extends Error {
   status: number
@@ -55,22 +50,25 @@ function formatDetail(detail: unknown): string | undefined {
   return undefined
 }
 
-/** Small fetch wrapper: adds auth + workspace headers, parses `{detail}` errors. */
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  if (USE_MOCK && !isLive(path)) return mockFetch<T>(path, init)
+type ApiOptions = {
+  /** Workspace for the X-Workspace-Id header. Defaults to the stored active workspace. */
+  workspaceId?: string | null
+}
 
+/** Small fetch wrapper: adds auth + workspace headers, parses `{detail}` errors. */
+export async function api<T>(path: string, init: RequestInit = {}, opts: ApiOptions = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   const token = session.getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  const ws = session.getWorkspaceId()
+  const ws = opts.workspaceId ?? session.getWorkspaceId()
   if (ws) headers.set('X-Workspace-Id', ws)
 
   let res: Response
   try {
     res = await fetch(`${API_URL}${path}`, { ...init, headers })
   } catch {
-    throw new ApiError(0, `Cannot reach backend at ${API_URL}`)
+    throw new ApiError(0, `Cannot reach the server${API_URL ? ` at ${API_URL}` : ''}`)
   }
   if (res.status === 204) return undefined as T
   const body = await res.json().catch(() => null)

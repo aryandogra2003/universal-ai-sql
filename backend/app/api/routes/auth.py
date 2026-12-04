@@ -1,17 +1,13 @@
-"""
-/api/auth: register, login, me.
+"""/api/auth: register, login, current user."""
 
-APIRouter = a group of routes defined in their own file; main.py plugs it into the
-app with include_router(). `prefix` is prepended to every path below.
-"""
-
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.db import get_db
+from app.core.rate_limit import client_ip
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models import Role, User, Workspace, WorkspaceMember
 from app.schemas.auth import LoginIn, RegisterIn, TokenOut, UserOut
@@ -43,7 +39,11 @@ async def register(body: RegisterIn, db: AsyncSession = Depends(get_db)) -> User
 
 
 @router.post("/login", response_model=TokenOut)
-async def login(body: LoginIn, db: AsyncSession = Depends(get_db)) -> TokenOut:
+async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_db)) -> TokenOut:
+    # Per IP and per account: slows password guessing against one user or from one source.
+    limiter = request.app.state.login_limiter
+    limiter.check(f"ip:{client_ip(request)}")
+    limiter.check(f"email:{body.email.lower()}")
     user = await db.scalar(select(User).where(User.email == body.email.lower()))
     # Same message (and same slow hash work, see security.py) whether the email or the
     # password is wrong, so attackers can't find out which emails are registered.

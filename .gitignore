@@ -1,0 +1,24 @@
+# --- Secrets: never commit. Only the *.example templates are tracked. ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# --- Documentation and learning material stay local ---
+docs/
+ROADMAP.md
+
+# --- Local tooling and editor state ---
+.vscode/
+.idea/
+.claude/
+*.local
+.DS_Store
+Thumbs.db
+
+# --- Generated ---
+backend/eval/reports/

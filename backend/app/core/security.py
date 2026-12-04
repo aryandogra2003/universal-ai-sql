@@ -1,21 +1,4 @@
-"""
-Passwords and tokens (Module 2).
-
-PASSWORD HASHING
-  We never store passwords, only a HASH: a one-way scramble. On login we hash what
-  the user typed and compare. Argon2 is deliberately SLOW and memory-hungry, so an
-  attacker who steals the users table can't try billions of guesses per second.
-  Each hash includes a random SALT, so two users with the same password get
-  different hashes. The salt and settings are stored inside the hash string itself.
-
-JWT (JSON Web Token)
-  After login we hand the client a token: base64(header).base64(payload).signature
-  The payload ("claims") here: sub = user id, iat = issued at, exp = expires at.
-  The signature is an HMAC of header+payload using JWT_SECRET. The payload is NOT
-  encrypted (anyone can read it, so never put secrets in it), but nobody can CHANGE it
-  without the secret, because the signature would no longer match.
-  The server keeps no session state: every request proves who it is with the token.
-"""
+"""Password hashing (Argon2) and access tokens (JWT, HS256)."""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -28,9 +11,8 @@ from app.core.config import get_settings
 
 _hasher = PasswordHasher()
 
-# A real hash of a random password, used to keep login timing the same when the email
-# doesn't exist (otherwise "unknown email" answers faster than "wrong password", which
-# tells an attacker which emails are registered).
+# Verified against when the user doesn't exist, so login takes the same time either
+# way and response timing doesn't reveal which emails are registered.
 _DUMMY_HASH = _hasher.hash("timing-equalizer-not-a-real-password")
 
 
@@ -39,8 +21,7 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str | None) -> bool:
-    """Check a password against a stored hash. Pass None when the user doesn't exist:
-    we still do the (slow) work, then return False."""
+    """Pass None for an unknown user: the hash work still happens, then False."""
     try:
         matches = _hasher.verify(password_hash or _DUMMY_HASH, password)
     except (VerifyMismatchError, InvalidHashError):
@@ -60,14 +41,13 @@ def create_access_token(user_id: uuid.UUID) -> str:
 
 
 def decode_access_token(token: str) -> uuid.UUID | None:
-    """Return the user id inside a valid token, or None if invalid/expired/tampered."""
+    """The user id in a valid token, or None if invalid, expired or tampered with."""
     settings = get_settings()
     try:
-        # `algorithms` is a whitelist: never let the TOKEN choose how it's verified.
         payload = jwt.decode(
             token,
             settings.jwt_secret,
-            algorithms=[settings.jwt_algorithm],
+            algorithms=[settings.jwt_algorithm],  # never let the token choose the algorithm
             options={"require": ["sub", "exp"]},
         )
         return uuid.UUID(payload["sub"])
