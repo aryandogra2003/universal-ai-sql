@@ -9,16 +9,24 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
+# Bake the embedding model into the image: no download at runtime, works offline.
+ARG EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+ENV HF_HOME=/opt/hf
+RUN /app/.venv/bin/python -c "import sys; from sentence_transformers import SentenceTransformer; SentenceTransformer(sys.argv[1])" "$EMBEDDING_MODEL"
+
 # ---- runtime: just the venv and the code, as a non-root user ---------------------------
 FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH" \
     ENVIRONMENT=production \
-    LOG_JSON=true
+    LOG_JSON=true \
+    HF_HOME=/opt/hf \
+    HF_HUB_DISABLE_TELEMETRY=1
 RUN useradd --system --uid 10001 --home /app app
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
+COPY --from=build --chown=app /opt/hf /opt/hf
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app

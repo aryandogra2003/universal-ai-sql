@@ -27,6 +27,7 @@ def params_from_create(body: ConnectionCreate) -> ConnectionParams:
         database=body.database.strip(),
         username=body.username.strip(),
         password=body.password,
+        ssl_mode=body.ssl_mode,
     )
 
 
@@ -38,6 +39,7 @@ def params_from_model(conn: Connection) -> ConnectionParams:
         database=conn.database,
         username=conn.username,
         password=decrypt_secret(conn.password_encrypted),
+        ssl_mode=conn.ssl_mode,
     )
 
 

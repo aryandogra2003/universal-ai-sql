@@ -33,7 +33,7 @@ export function SchemaBrowser() {
       <div className="max-w-4xl">
         <PageHeader title="Schema" />
         <EmptyState title="No connections yet">
-          <Link to="/connections" className="font-medium text-blue-800 hover:underline">
+          <Link to="/connections" className="font-medium text-brand-800 hover:underline">
             Add a connection
           </Link>{' '}
           to browse its tables.
@@ -57,7 +57,7 @@ export function SchemaBrowser() {
               aria-label="Connection"
               value={connection?.id ?? ''}
               onChange={(e) => update({ connection: e.target.value, table: null })}
-              className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
+              className="rounded-lg border border-slate-200 bg-canvas px-2 py-1.5 text-sm"
             >
               {connections.data?.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -126,14 +126,14 @@ function Browser({
 
   return (
     <div className="flex min-h-0 flex-1 gap-4">
-      <aside className="flex w-64 shrink-0 flex-col rounded-xl border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 p-2">
+      <aside className="flex w-64 shrink-0 flex-col rounded-2xl bg-paper shadow-[0_0_0_0.5px_rgba(255,255,255,0.08)]">
+        <div className="border-b border-line p-2">
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder={`Filter ${schema.tables.length} tables…`}
             aria-label="Filter tables"
-            className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
           />
         </div>
         <ul className="flex-1 overflow-auto p-1">
@@ -145,7 +145,7 @@ function Browser({
                 <button
                   onClick={() => onSelect(key)}
                   className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm ${
-                    active ? 'bg-blue-50 font-medium text-blue-900' : 'text-slate-700 hover:bg-slate-100'
+                    active ? 'bg-brand-50 font-medium text-brand-900' : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <span className="truncate font-mono">{displayName(t.schema, t.name)}</span>
@@ -181,16 +181,16 @@ function TableDetail({
   const fkByColumn = new Map(outgoing.map((r) => [r.from_column, r]))
 
   return (
-    <section className="min-w-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white p-5">
+    <section className="min-w-0 flex-1 overflow-auto rounded-2xl bg-paper shadow-[0_0_0_0.5px_rgba(255,255,255,0.08)] p-5">
       <h2 className="font-mono text-lg font-semibold">{displayName(table.schema, table.name)}</h2>
       <div className="mt-1 text-sm text-slate-500">
         {table.columns.length} columns
-        {table.row_estimate !== null && ` · ~${formatCount(table.row_estimate)} rows`}
+        {table.row_estimate !== null && `, about ${formatCount(table.row_estimate)} rows`}
       </div>
       {table.description && <p className="mt-2 text-sm text-slate-700">{table.description}</p>}
 
       <table className="mt-4 w-full text-left text-sm">
-        <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+        <thead className="border-b border-line text-xs text-slate-500">
           <tr>
             <th className="py-2 pr-4 font-medium">Column</th>
             <th className="py-2 pr-4 font-medium">Type</th>
@@ -264,14 +264,14 @@ function RelationList({
 }) {
   return (
     <div className="mt-6">
-      <h3 className="text-xs font-medium uppercase tracking-wide text-slate-500">{title}</h3>
+      <h3 className="text-xs font-medium text-slate-500">{title}</h3>
       {items.length === 0 ? (
         <p className="mt-2 text-sm text-slate-500">{empty}</p>
       ) : (
         <ul className="mt-2 flex flex-col gap-1">
           {items.map((i) => (
             <li key={i.key}>
-              <button onClick={() => onSelect(i.target)} className="font-mono text-sm text-blue-800 hover:underline">
+              <button onClick={() => onSelect(i.target)} className="font-mono text-sm text-brand-800 hover:underline">
                 {i.label}
               </button>
             </li>
@@ -283,7 +283,7 @@ function RelationList({
 }
 
 function Badge({ tone, children }: { tone: 'amber' | 'blue'; children: ReactNode }) {
-  const styles = tone === 'amber' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800 hover:bg-blue-200'
+  const styles = tone === 'amber' ? 'bg-amber-500/15 text-amber-400' : 'bg-brand-100 text-brand-800 hover:bg-brand-200'
   return <span className={`rounded px-1.5 py-0.5 font-mono text-xs ${styles}`}>{children}</span>
 }
 

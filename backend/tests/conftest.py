@@ -19,6 +19,7 @@ os.environ["ENCRYPTION_KEY"] = "q2Vw0f3kq8b6m8a2l1x0YkqH0vV3t1sW9yJ8b2Nn4Zc="  #
 os.environ["GROQ_API_KEY"] = ""
 os.environ["OPENROUTER_API_KEY"] = ""
 os.environ["OLLAMA_ENABLED"] = "false"
+os.environ["EMBEDDINGS_ENABLED"] = "false"
 os.environ["RATE_LIMIT_LOGIN_PER_MIN"] = "1000"
 os.environ["RATE_LIMIT_QUERY_PER_MIN"] = "1000"
 os.environ["LOG_LEVEL"] = "WARNING"

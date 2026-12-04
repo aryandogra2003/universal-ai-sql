@@ -8,7 +8,7 @@ from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-from app.api.routes import auth, connections, health, query, workspaces
+from app.api.routes import auth, chats, connections, health, query, workspaces
 from app.connectors import ConnectionManager
 from app.core.config import get_settings
 from app.core.db import get_engine
@@ -72,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(workspaces.router)
     app.include_router(connections.router)
     app.include_router(query.router)
+    app.include_router(chats.router)
 
     @app.get("/metrics", include_in_schema=False)
     async def metrics() -> Response:

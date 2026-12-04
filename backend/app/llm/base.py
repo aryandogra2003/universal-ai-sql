@@ -16,10 +16,13 @@ Message = dict[str, Any]
 class LLMError(Exception):
     """A provider call failed. `retryable` errors are worth trying again on the same provider."""
 
-    def __init__(self, message: str, *, provider: str = "", retryable: bool = False) -> None:
+    def __init__(
+        self, message: str, *, provider: str = "", retryable: bool = False, status: int | None = None
+    ) -> None:
         super().__init__(message)
         self.provider = provider
         self.retryable = retryable
+        self.status = status  # HTTP status, when the provider answered with an error
 
 
 @dataclass(frozen=True)

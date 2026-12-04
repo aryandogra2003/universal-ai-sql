@@ -3,12 +3,13 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react'
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-blue-900 text-white hover:bg-blue-800',
-  secondary: 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50',
+  primary: 'bg-brand-600 text-on-brand hover:bg-brand-700',
+  secondary: 'bg-fill text-ink hover:bg-slate-200',
   danger: 'bg-red-600 text-white hover:bg-red-700',
-  ghost: 'text-slate-600 hover:bg-slate-100',
+  ghost: 'text-slate-600 hover:bg-fill hover:text-ink',
 }
 
+/** Capsule buttons. Feedback is on press (scale), not on release. */
 export function Button({
   variant = 'secondary',
   className = '',
@@ -17,18 +18,38 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-60 ${variants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 ${variants[variant]} ${className}`}
       {...props}
     />
   )
 }
 
+/** Square icon button for toolbars. `label` is required: it is the accessible name and tooltip. */
+export function IconButton({
+  label,
+  className = '',
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-[background-color,transform] duration-150 hover:bg-white/10 hover:text-ink active:scale-[0.94] ${className}`}
+      {...props}
+    >
+      {children}
+    </button>
+  )
+}
+
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
+        <h1 className="text-[1.75rem] leading-tight font-semibold">{title}</h1>
+        {subtitle && <p className="mt-1 max-w-prose text-slate-600">{subtitle}</p>}
       </div>
       {actions && <div className="flex gap-2">{actions}</div>}
     </div>
@@ -37,12 +58,12 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 export function Notice({ tone, children }: { tone: 'success' | 'error' | 'info'; children: ReactNode }) {
   const styles = {
-    success: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-    error: 'bg-red-50 text-red-700 border-red-200',
-    info: 'bg-blue-50 text-blue-900 border-blue-200',
+    success: 'bg-emerald-500/10 text-emerald-400',
+    error: 'bg-red-500/10 text-red-400',
+    info: 'bg-fill text-ink',
   }[tone]
   return (
-    <div role={tone === 'error' ? 'alert' : 'status'} className={`rounded-md border px-3 py-2 text-sm ${styles}`}>
+    <div role={tone === 'error' ? 'alert' : 'status'} className={`rounded-xl px-4 py-3 text-sm leading-relaxed ${styles}`}>
       {children}
     </div>
   )
@@ -50,10 +71,9 @@ export function Notice({ tone, children }: { tone: 'success' | 'error' | 'info';
 
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
-      <div className="font-medium text-slate-800">{title}</div>
-      {children && <div className="mt-2 text-sm text-slate-500">{children}</div>}
+    <div className="rounded-2xl bg-paper px-8 py-14 text-center">
+      <div className="font-semibold text-ink">{title}</div>
+      {children && <div className="mx-auto mt-1.5 max-w-md text-sm text-slate-600">{children}</div>}
     </div>
   )
 }
-

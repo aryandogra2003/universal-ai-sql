@@ -18,7 +18,14 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_db
 from app.core.security import decode_access_token
 from app.models import AuditLog, QueryHistory, Role, User, WorkspaceMember
-from app.schemas.query import AuditEntryOut, HistoryItemOut, QueryIn, QueryResultOut, SystemStatusOut
+from app.schemas.query import (
+    AuditEntryOut,
+    GuardrailsOut,
+    HistoryItemOut,
+    QueryIn,
+    QueryResultOut,
+    SystemStatusOut,
+)
 from app.services.connections import get_connection_or_404
 from app.services.query_service import answer_question
 
@@ -52,6 +59,7 @@ async def ask(
         manager=manager,
         settings=settings,
         emit=ignore,
+        chat_id=body.session_id,
     )
 
 
@@ -62,7 +70,7 @@ async def ask_stream(
     workspace_id: str = Query(default=""),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Protocol: client sends one {"connection_id", "question"}; server streams step/sql events,
+    """Protocol: client sends one {"connection_id", "question", "session_id"?}; server streams step/sql events,
     then a final {"type": "result"} or {"type": "error"} and closes. Browsers can't set headers
     on WebSockets, so the token and workspace come in the query string."""
     await websocket.accept()
@@ -124,6 +132,7 @@ async def ask_stream(
             manager=get_connection_manager(websocket),
             settings=settings,
             emit=emit,
+            chat_id=body.session_id,
         )
     except HTTPException as exc:
         if connected:
@@ -202,4 +211,9 @@ async def system_status(
         embeddings_enabled=request.app.state.embedder is not None,
         query_mode=settings.query_mode,
         dialects=supported_dialects(),
+        guardrails=GuardrailsOut(
+            max_rows=settings.customer_db_max_rows,
+            statement_timeout_s=settings.customer_db_statement_timeout_s,
+            send_rows_to_llm=settings.send_rows_to_llm,
+        ),
     )

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, UUIDPrimaryKey
 
-EMBEDDING_DIM = 768
+EMBEDDING_DIM = 384  # all-MiniLM-L6-v2
 
 
 class SchemaEmbedding(UUIDPrimaryKey, Base):

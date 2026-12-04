@@ -10,6 +10,8 @@ QueryStatus = Literal["success", "error", "rejected", "clarification"]
 class QueryIn(BaseModel):
     connection_id: uuid.UUID
     question: str = Field(min_length=1, max_length=2000)
+    # Continue this chat; omit to start a new one. The result carries the chat's id.
+    session_id: uuid.UUID | None = None
 
 
 class StepOut(BaseModel):
@@ -33,7 +35,10 @@ class UsageOut(BaseModel):
 
 class QueryResultOut(BaseModel):
     id: uuid.UUID
+    session_id: uuid.UUID | None = None  # None for answers saved before chats existed
     question: str
+    # A follow-up rewritten to stand alone ("and in 2023?" -> "Total sales in 2023"), when it differs.
+    resolved_question: str | None = None
     status: QueryStatus
     sql: str | None
     columns: list[str]
@@ -57,6 +62,25 @@ class HistoryItemOut(BaseModel):
     sql: str | None
     created_at: datetime
     connection_id: uuid.UUID
+    session_id: uuid.UUID | None
+
+
+class ChatOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    connection_id: uuid.UUID
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChatDetailOut(ChatOut):
+    messages: list[QueryResultOut]
+
+
+class ChatUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
 
 
 class AuditEntryOut(BaseModel):
@@ -76,9 +100,18 @@ class AuditEntryOut(BaseModel):
     request_id: str | None
 
 
+class GuardrailsOut(BaseModel):
+    """The limits every query runs under, so clients can show them."""
+
+    max_rows: int
+    statement_timeout_s: float
+    send_rows_to_llm: bool
+
+
 class SystemStatusOut(BaseModel):
     llm_configured: bool
     llm_providers: list[str]
     embeddings_enabled: bool
     query_mode: Literal["pipeline", "agent"]
     dialects: list[str]
+    guardrails: GuardrailsOut

@@ -30,6 +30,7 @@ class ConnectionParams:
     database: str
     username: str
     password: str = field(repr=False)  # never printed in logs or tracebacks
+    ssl_mode: str | None = None  # Postgres only: disable | prefer | require | verify-full
 
     def fingerprint(self) -> str:
         """Changes whenever any setting changes; used to invalidate cached connectors."""

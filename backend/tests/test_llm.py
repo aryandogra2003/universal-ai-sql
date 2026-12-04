@@ -5,7 +5,8 @@ import httpx
 import pytest
 
 from app.core.config import Settings
-from app.llm import LLMError, build_llm
+from app.llm import LLMError, build_embedder, build_llm
+from app.llm.embeddings import HuggingFaceEmbedder, OllamaEmbeddings
 from app.llm.fallback import FallbackProvider
 from app.llm.openai_compat import OpenAICompatibleProvider
 
@@ -49,6 +50,25 @@ async def test_parses_completion_and_sends_openai_payload():
     assert seen["auth"] == "Bearer k"
     assert seen["body"]["response_format"] == {"type": "json_object"}
     assert seen["body"]["temperature"] == 0.0
+    await llm.aclose()
+
+
+async def test_json_mode_failure_retries_in_plain_text():
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "response_format" in body:
+            return httpx.Response(
+                400, json={"error": {"message": "Failed to validate JSON", "code": "json_validate_failed"}}
+            )
+        return _ok('{"intent": "data_question"}')
+
+    llm = _provider(handler)
+    resp = await llm.complete([{"role": "user", "content": "hi"}], json_mode=True)
+    assert resp.text == '{"intent": "data_question"}'
+    assert ["response_format" in b for b in bodies] == [True, False]
     await llm.aclose()
 
 
@@ -144,3 +164,65 @@ def test_production_rejects_placeholder_secrets():
 
 async def _no_sleep(_):
     return None
+
+
+class _FakeHF:
+    """Stands in for langchain_huggingface.HuggingFaceEmbeddings (no torch, no download)."""
+
+    def __init__(self, dim: int) -> None:
+        self.dim = dim
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [[float(len(t))] + [0.0] * (self.dim - 1) for t in texts]
+
+
+async def test_huggingface_embedder_loads_once_and_embeds():
+    loads = []
+
+    def loader(model: str, device: str):
+        loads.append((model, device))
+        return _FakeHF(384)
+
+    embedder = HuggingFaceEmbedder(model="m", dim=384, loader=loader)
+    assert loads == []  # lazy: nothing loaded at construction
+    vectors = await embedder.embed(["ab", "abcd"])
+    await embedder.embed(["x"])
+    assert [v[0] for v in vectors] == [2.0, 4.0] and len(vectors[0]) == 384
+    assert loads == [("m", "cpu")]
+    assert await embedder.embed([]) == []
+
+
+async def test_huggingface_embedder_rejects_wrong_dimension_and_load_failure():
+    wrong = HuggingFaceEmbedder(model="m", dim=384, loader=lambda m, d: _FakeHF(768))
+    with pytest.raises(LLMError, match="768 dimensions, expected 384"):
+        await wrong.embed(["x"])
+
+    def broken(model: str, device: str):
+        raise OSError("not found on the Hub")
+
+    with pytest.raises(LLMError, match="cannot load"):
+        await HuggingFaceEmbedder(model="nope", dim=384, loader=broken).embed(["x"])
+
+
+def test_build_embedder_picks_configured_provider():
+    base = {"app_database_url": "x", "jwt_secret": "x", "encryption_key": "x"}
+    assert build_embedder(Settings(**base, embeddings_enabled=False)) is None
+    hf = build_embedder(Settings(**base, embeddings_enabled=True, ollama_enabled=False))
+    assert isinstance(hf, HuggingFaceEmbedder) and hf.model == "sentence-transformers/all-MiniLM-L6-v2"
+    assert hf.dim == 384
+    ollama = build_embedder(
+        Settings(
+            **base,
+            embeddings_enabled=True,
+            embedding_provider="ollama",
+            embedding_model="all-minilm",
+            ollama_enabled=True,
+        )
+    )
+    assert isinstance(ollama, OllamaEmbeddings)
+    assert (
+        build_embedder(
+            Settings(**base, embeddings_enabled=True, embedding_provider="ollama", ollama_enabled=False)
+        )
+        is None
+    )

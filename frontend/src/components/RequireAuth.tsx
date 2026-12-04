@@ -28,7 +28,7 @@ export function RequireAuth() {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-slate-600">
         <div>Couldn't load your account: {me.error.message}</div>
-        <button className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-100" onClick={() => me.refetch()}>
+        <button className="rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-100" onClick={() => me.refetch()}>
           Retry
         </button>
       </div>

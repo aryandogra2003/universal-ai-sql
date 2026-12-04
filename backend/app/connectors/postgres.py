@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import socket
+import ssl
 import time
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -90,6 +93,10 @@ class PostgresConnector(BaseConnector):
                 host=params.host,
                 port=params.port,
                 database=params.database,
+                # Hosted Postgres often sits behind a transaction-mode pooler (Supabase
+                # port 6543, Neon "-pooler" hosts). Consecutive transactions can land on
+                # different server connections there, so cached prepared statements break.
+                query={"prepared_statement_cache_size": "0"},
             ),
             pool_size=2,
             max_overflow=3,
@@ -97,6 +104,11 @@ class PostgresConnector(BaseConnector):
             pool_recycle=1800,
             connect_args={
                 "timeout": self.connect_timeout_s,
+                "ssl": params.ssl_mode or "prefer",
+                "statement_cache_size": 0,
+                # Unique names: a pooler can hand our session a server connection that
+                # another client already prepared "__asyncpg_stmt_1__" on.
+                "prepared_statement_name_func": _statement_name,
                 "server_settings": {"application_name": "universal-ai-sql"},
             },
         )
@@ -168,7 +180,7 @@ class PostgresConnector(BaseConnector):
         try:
             async with self._read_only(timeout_s) as conn:
                 # prepare() rejects multiple statements, and a cursor fetches only what we need.
-                stmt = await conn.prepare(sql)
+                stmt = await conn.prepare(sql, name=_statement_name())
                 columns = [a.name for a in stmt.get_attributes()]
                 if columns:
                     cursor = await stmt.cursor()
@@ -190,6 +202,10 @@ class PostgresConnector(BaseConnector):
 
     async def close(self) -> None:
         await self._engine.dispose()
+
+
+def _statement_name() -> str:
+    return f"__uaisql_{uuid.uuid4().hex}__"
 
 
 def _ms(start: float) -> float:
@@ -227,6 +243,20 @@ def describe_error(exc: BaseException, params: ConnectionParams, timeout_s: floa
             return f"User '{params.username}' is not allowed to connect"
         if isinstance(e, asyncpg.PostgresError):
             return _pg_message(e)
+        if isinstance(e, ssl.SSLCertVerificationError):
+            return (
+                f"The server certificate for {params.host} could not be verified "
+                f"({e.verify_message}). Use SSL mode 'require' to encrypt without verifying."
+            )
+        if "rejected SSL upgrade" in str(e):
+            return f"{target} does not accept encrypted connections. Choose a weaker SSL mode."
+        if isinstance(e, socket.gaierror):
+            if params.host.endswith(".supabase.co"):
+                return (
+                    f"Could not resolve {params.host}. Supabase direct connections are IPv6 only; "
+                    "use the Session pooler host from Connect in the Supabase dashboard instead."
+                )
+            return f"Could not resolve host {params.host}"
         # Order matters: TimeoutError and ConnectionRefusedError are both OSError subclasses.
         if isinstance(e, TimeoutError):
             return f"Timed out after {timeout_s:g}s connecting to {target}"

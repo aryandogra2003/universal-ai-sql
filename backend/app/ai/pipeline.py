@@ -15,16 +15,20 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from app.ai import prompts
 from app.ai.llm_steps import (
+    READ_ONLY_REPLY,
+    Turn,
     Usage,
     add_retry_feedback,
     analyze_intent,
     generate_sql,
+    history_messages,
     interpret,
+    is_write_request,
     sql_messages,
 )
 from app.ai.retriever import SchemaRetriever
@@ -70,6 +74,12 @@ class QueryContext:
     snapshot: SchemaSnapshot
     connector: BaseConnector
     retriever: SchemaRetriever
+    history: list[Turn] = field(default_factory=list)  # earlier turns of the chat, oldest first
+    # The question as answered: a follow-up rewritten to stand alone. Set during the run.
+    resolved: str = ""
+
+    def __post_init__(self) -> None:
+        self.resolved = self.resolved or self.question
 
 
 async def _noop_emit(_: dict[str, Any]) -> None:
@@ -143,9 +153,14 @@ class QueryPipeline:
             for s in steps.items:
                 if s["status"] == "running":
                     await steps.finish(s, "error", "Language model unavailable")
-            outcome = _Outcome(error=f"The language model is unavailable: {exc}")
+            # Provider details stay in the logs (with the request id); users get a plain message.
+            outcome = _Outcome(
+                error="The language model could not answer right now. Try again in a moment; "
+                "if it keeps failing, an admin can find the details in the server logs."
+            )
         return {
             "question": ctx.question,
+            "resolved_question": ctx.resolved if ctx.resolved != ctx.question else None,
             "status": outcome.status,
             "sql": outcome.sql,
             "columns": outcome.columns or [],
@@ -165,6 +180,11 @@ class QueryPipeline:
         }
 
     async def _run(self, ctx: QueryContext, steps: _Steps, usage: Usage, audit: AuditSink) -> _Outcome:
+        if is_write_request(ctx.question):
+            step = await steps.start("intent")
+            await steps.finish(step, "done", "write request: refused")
+            return _Outcome(status="rejected", error=READ_ONLY_REPLY)
+        retrieval_query = ctx.question
         if self.config.use_intent:
             step = await steps.start("intent")
             intent = await analyze_intent(
@@ -173,14 +193,25 @@ class QueryPipeline:
                 question=ctx.question,
                 dialect=ctx.dialect,
                 table_names=[qualified(t.schema, t.name) for t in ctx.snapshot.tables],
+                history=ctx.history,
             )
+            if intent.kind == "write_request":
+                await steps.finish(step, "done", "write request: refused")
+                return _Outcome(status="rejected", error=intent.message)
             if intent.kind != "data_question":
                 await steps.finish(step, "done", intent.kind.replace("_", " "))
                 return _Outcome(status="clarification", clarification=intent.message)
-            await steps.finish(step, "done", "data question")
+            if intent.standalone:
+                ctx.resolved = retrieval_query = intent.standalone
+            await steps.finish(
+                step, "done", f"follow-up, read as: {ctx.resolved}" if ctx.history else "data question"
+            )
+        elif ctx.history:
+            # No rewrite available: give retrieval the previous question's words too.
+            retrieval_query = f"{ctx.history[-1].question} {ctx.question}"
 
         step = await steps.start("retrieve_schema")
-        retrieval = await ctx.retriever.retrieve(ctx.question)
+        retrieval = await ctx.retriever.retrieve(retrieval_query)
         total = len(ctx.snapshot.tables)
         await steps.finish(step, "done", f"{len(retrieval.tables)} of {total} tables ({retrieval.method})")
         schema_text = render_tables(ctx.snapshot, retrieval.tables)
@@ -195,7 +226,11 @@ class QueryPipeline:
         self, ctx: QueryContext, steps: _Steps, usage: Usage, audit: AuditSink, schema_text: str
     ) -> _Outcome:
         messages = sql_messages(
-            question=ctx.question, schema_text=schema_text, dialect=ctx.dialect, max_rows=self.config.max_rows
+            question=ctx.resolved,
+            schema_text=schema_text,
+            dialect=ctx.dialect,
+            max_rows=self.config.max_rows,
+            history=ctx.history,
         )
         failure = _Outcome()
         for attempt in range(self.config.max_retries + 1):
@@ -235,7 +270,8 @@ class QueryPipeline:
         )
         messages: list[Message] = [
             {"role": "system", "content": system},
-            {"role": "user", "content": ctx.question},
+            *history_messages(ctx.history),
+            {"role": "user", "content": ctx.resolved},
         ]
         best: _Outcome | None = None
         last_failure = _Outcome(error="The assistant did not run a query")
@@ -306,7 +342,7 @@ class QueryPipeline:
     async def _schema_tool(self, ctx: QueryContext, steps: _Steps, call: ToolCall) -> str:
         step = await steps.start("retrieve_schema")
         if call.name == "search_schema":
-            query = str(call.arguments.get("query") or ctx.question)
+            query = str(call.arguments.get("query") or ctx.resolved)
             found = await ctx.retriever.retrieve(query)
             await steps.finish(step, "done", f"search_schema('{query}'): {len(found.tables)} tables")
             return render_tables(ctx.snapshot, found.tables)
@@ -365,7 +401,7 @@ class QueryPipeline:
         interpretation = await interpret(
             self.llm,
             usage,
-            question=ctx.question,
+            question=ctx.resolved,
             sql=result.sql or "",
             columns=result.columns or [],
             rows=result.rows or [],

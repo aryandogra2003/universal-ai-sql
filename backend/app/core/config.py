@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.0
 
     groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
     groq_base_url: str = "https://api.groq.com/openai/v1"
 
     openrouter_api_key: str = ""
@@ -56,15 +56,18 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5-coder:7b"
 
-    # Embeddings for schema retrieval. The model must produce 768-dim vectors
-    # (the pgvector column size), e.g. nomic-embed-text.
+    # Embeddings for schema retrieval. The model must produce 384-dim vectors (the pgvector
+    # column size): sentence-transformers/all-MiniLM-L6-v2 in-process, or Ollama's all-minilm.
     embeddings_enabled: bool = True
-    embedding_model: str = "nomic-embed-text"
+    embedding_provider: Literal["huggingface", "ollama"] = "huggingface"
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    embedding_device: str = "cpu"  # huggingface only: "cuda" / "mps" if available
 
     # Query pipeline
     query_mode: Literal["pipeline", "agent"] = "pipeline"
     query_max_retries: int = 2  # self-correction attempts after a failed SQL
     agent_max_steps: int = 8
+    chat_context_turns: int = 6  # earlier turns of a chat replayed to the model (0 = no memory)
     retrieval_top_k: int = 6
     full_schema_max_tables: int = 15  # below this, skip retrieval and send the whole schema
     send_rows_to_llm: bool = True  # False: the summarizer sees only column names and counts

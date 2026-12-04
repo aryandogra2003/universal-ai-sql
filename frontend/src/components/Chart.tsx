@@ -6,8 +6,9 @@ import { useMemo, useState } from 'react'
  * The results table below the chart is the accessible table view.
  */
 
-const SERIES = '#257de0' // categorical slot 1 (validated reference palette)
-const GRID = '#e2e8f0'
+// Categorical slot 1, dark step; validated against the #1c1c1e card surface (contrast, band, chroma).
+const SERIES = '#338ced'
+const GRID = '#38383a'
 const MAX_BARS = 25
 
 type Point = { label: string; value: number }
@@ -19,10 +20,10 @@ export function ResultChart({ spec, columns, rows }: { spec: ChartSpec; columns:
 
   const title = `${humanize(spec.y)} by ${humanize(spec.x)}`
   return (
-    <figure className="rounded-xl border border-slate-200 bg-white p-4">
-      <figcaption className="mb-3 text-sm font-medium text-slate-800">
+    <figure className="rounded-2xl bg-paper p-5 shadow-[0_0_0_0.5px_rgba(255,255,255,0.1)]">
+      <figcaption className="mb-3 text-sm font-medium text-ink">
         {title}
-        {spec.type === 'pie' && <span className="font-normal text-slate-500"> · share of total</span>}
+        {spec.type === 'pie' && <span className="font-normal text-slate-500"> (share of total)</span>}
       </figcaption>
       {spec.type === 'line' ? (
         <LineChart points={points} yLabel={humanize(spec.y)} />
@@ -67,7 +68,7 @@ function BarChart({ points, share, yLabel }: { points: Point[]; share: boolean; 
           <div
             key={i}
             className="grid grid-cols-[minmax(6rem,28%)_1fr_auto] items-center gap-3 rounded px-1 py-0.5"
-            style={{ background: hover === i ? '#f1f5f9' : undefined }}
+            style={{ background: hover === i ? 'rgba(255,255,255,0.05)' : undefined }}
             onMouseEnter={() => setHover(i)}
             onMouseLeave={() => setHover(null)}
             title={`${p.label}: ${formatNumber(p.value)}${share && total ? ` (${format(p.value)})` : ''}`}
@@ -141,8 +142,8 @@ function LineChart({ points, yLabel }: { points: Point[]; yLabel: string }) {
         <path d={path} fill="none" stroke={SERIES} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
         {h && hover !== null && (
           <g>
-            <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + innerH} stroke="#94a3b8" strokeWidth={1} />
-            <circle cx={x(hover)} cy={y(h.value)} r={4} fill={SERIES} stroke="#fff" strokeWidth={2} />
+            <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + innerH} stroke="#636366" strokeWidth={1} />
+            <circle cx={x(hover)} cy={y(h.value)} r={4} fill={SERIES} stroke="#1c1c1e" strokeWidth={2} />
           </g>
         )}
         <rect
@@ -157,11 +158,11 @@ function LineChart({ points, yLabel }: { points: Point[]; yLabel: string }) {
       </svg>
       {h && hover !== null && (
         <div
-          className="pointer-events-none absolute top-0 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs shadow-sm"
+          className="pointer-events-none absolute top-0 rounded-lg bg-canvas/95 px-2.5 py-1.5 text-xs shadow-[0_0_0_0.5px_rgba(255,255,255,0.1),0_6px_20px_rgba(0,0,0,0.5)] backdrop-blur"
           style={{ left: `${(x(hover) / W) * 100}%`, transform: 'translateX(-50%)' }}
         >
           <div className="text-slate-500">{h.label}</div>
-          <div className="font-medium tabular-nums text-slate-900">{formatNumber(h.value)}</div>
+          <div className="font-medium tabular-nums text-ink">{formatNumber(h.value)}</div>
         </div>
       )}
     </div>

@@ -70,7 +70,17 @@ class OpenAICompatibleProvider(LLMProvider):
             payload["tool_choice"] = "auto"
 
         start = time.perf_counter()
-        data = await self._post_with_retries("/chat/completions", payload)
+        try:
+            data = await self._post_with_retries("/chat/completions", payload)
+        except LLMError as exc:
+            # Some models fail the provider's JSON-mode check (Groq: 400 json_validate_failed),
+            # and some providers reject response_format outright. Ask again in plain text: the
+            # callers' parsers already extract JSON from prose.
+            if not (json_mode and exc.status == 400):
+                raise
+            logger.warning("JSON mode failed, retrying without it", extra={"provider": self.name})
+            payload.pop("response_format")
+            data = await self._post_with_retries("/chat/completions", payload)
         latency_ms = round((time.perf_counter() - start) * 1000, 1)
 
         try:
@@ -126,6 +136,7 @@ class OpenAICompatibleProvider(LLMProvider):
                 f"{self.name}: HTTP {resp.status_code}: {_error_text(resp)}",
                 provider=self.name,
                 retryable=resp.status_code in _RETRYABLE_STATUS,
+                status=resp.status_code,
             )
         LLM_REQUESTS.labels(self.name, "ok").inc()
         try:

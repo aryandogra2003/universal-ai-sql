@@ -5,6 +5,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Dialect = Literal["postgres", "mysql", "sqlite"]
+# libpq names. "require" encrypts without checking the certificate (what Supabase needs);
+# "verify-full" also checks it against the system CAs and the host name (works for Neon).
+SslMode = Literal["disable", "prefer", "require", "verify-full"]
 
 
 class ConnectionCreate(BaseModel):
@@ -15,9 +18,12 @@ class ConnectionCreate(BaseModel):
     database: str = Field(min_length=1, max_length=1024)  # SQLite: file path
     username: str = Field(default="", max_length=255)
     password: str = Field(default="", max_length=1024)
+    ssl_mode: SslMode | None = None
 
     @model_validator(mode="after")
     def _server_fields(self) -> "ConnectionCreate":
+        # SSL mode is only wired up for Postgres; elsewhere it would be silently ignored.
+        self.ssl_mode = (self.ssl_mode or "prefer") if self.dialect == "postgres" else None
         if self.dialect == "sqlite":
             self.host, self.port, self.username, self.password = "", 0, "", ""
             return self
@@ -41,6 +47,7 @@ class ConnectionOut(BaseModel):
     port: int
     database: str
     username: str
+    ssl_mode: str | None
     created_at: datetime
     schema_synced_at: datetime | None
 

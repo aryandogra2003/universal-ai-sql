@@ -55,6 +55,7 @@ async def create_connection(
         database=params.database,
         username=params.username,
         password_encrypted=encrypt_secret(params.password),
+        ssl_mode=params.ssl_mode,
     )
     db.add(conn)
     try:

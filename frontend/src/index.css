@@ -1,4 +1,100 @@
 @import "tailwindcss";
 
+/* Design tokens: a dark portal.
+   Neutrals are Apple's dark system greys. The slate scale is inverted (50 = darkest,
+   900 = lightest) so every existing utility keeps its role: slate-500/600 stay secondary
+   text, slate-100/200 stay subtle surfaces. One accent, a luminous teal, for actions,
+   selection, focus and the assistant. Text on the accent uses --color-on-brand (dark),
+   which keeps contrast high. Status colours use the 400 steps of emerald/amber/red. */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI",
+    system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "IBM Plex Mono", "Cascadia Code", Menlo, monospace;
+
+  --color-ink: #f5f5f7; /* primary text */
+  --color-canvas: #161617; /* the page */
+  --color-paper: #1c1c1e; /* sidebar, cards, grouped lists */
+  --color-fill: #2c2c2e; /* your messages, chips, inputs */
+  --color-line: #38383a; /* hairlines */
+  --color-on-brand: #04211f;
+
+  --color-slate-50: #1c1c1e;
+  --color-slate-100: #2c2c2e;
+  --color-slate-200: #3a3a3c;
+  --color-slate-300: #48484a;
+  --color-slate-400: #636366;
+  --color-slate-500: #8e8e93;
+  --color-slate-600: #a1a1a6;
+  --color-slate-700: #c7c7cc;
+  --color-slate-800: #e5e5ea;
+  --color-slate-900: #f5f5f7;
+
+  --color-brand-50: #0c1f1e;
+  --color-brand-100: #0f2e2c;
+  --color-brand-200: #134542;
+  --color-brand-300: #1a625d;
+  --color-brand-400: #23857e;
+  --color-brand-500: #2fa79e;
+  --color-brand-600: #45c2b8;
+  --color-brand-700: #6fd3ca;
+  --color-brand-800: #9fe3dc;
+  --color-brand-900: #c9f0ec;
+  --color-brand-950: #e6f8f6;
+
+  /* Apple's "ease out" for things arriving and leaving: fast start, long soft settle. */
+  --ease-fluid: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --animate-spin-slow: spin 2.4s linear infinite;
+  --animate-shimmer: shimmer 2s linear infinite;
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
+
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+  @keyframes breathe {
+    0%, 100% { transform: scale(1); opacity: 0.9; }
+    50% { transform: scale(1.06); opacity: 1; }
+  }
+}
+
+html { color-scheme: dark; }
 html, body, #root { height: 100%; }
-body { @apply bg-slate-50 text-slate-900 antialiased; }
+body {
+  @apply bg-canvas font-sans text-ink antialiased;
+  font-size: 15px;
+  letter-spacing: -0.005em;
+}
+
+@layer base {
+  /* In the base layer so a component's own focus style (a utility) can replace it. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+  h1, h2, h3 { letter-spacing: -0.02em; }
+}
+
+/* Disclosures open and close with a height animation where the browser supports it
+   (interpolate-size); elsewhere they simply snap, which is still correct. */
+@supports (interpolate-size: allow-keywords) {
+  :root { interpolate-size: allow-keywords; }
+  details.disclosure::details-content {
+    height: 0;
+    overflow: clip;
+    transition: height 320ms var(--ease-fluid), content-visibility 320ms allow-discrete;
+  }
+  details.disclosure[open]::details-content { height: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Translucent chrome turns solid when the user asks for less transparency. */
+@media (prefers-reduced-transparency: reduce) {
+  .material { background-color: var(--color-canvas) !important; backdrop-filter: none !important; }
+}

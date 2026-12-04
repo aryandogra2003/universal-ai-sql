@@ -7,10 +7,10 @@ import { EmptyState, Notice, PageHeader } from '../components/ui'
 import { formatDateTime } from '../lib/format'
 
 const STATUS_STYLES: Record<HistoryItem['status'], string> = {
-  success: 'bg-emerald-100 text-emerald-800',
-  clarification: 'bg-blue-100 text-blue-800',
-  rejected: 'bg-amber-100 text-amber-800',
-  error: 'bg-red-100 text-red-800',
+  success: 'bg-emerald-500/15 text-emerald-400',
+  clarification: 'bg-brand-100 text-brand-800',
+  rejected: 'bg-amber-500/15 text-amber-400',
+  error: 'bg-red-500/15 text-red-400',
 }
 
 function StatusBadge({ status }: { status: HistoryItem['status'] }) {
@@ -37,14 +37,14 @@ export function History() {
   return (
     <div className="max-w-6xl">
       <PageHeader
-        title="History"
-        subtitle="Questions asked in this workspace."
+        title="Query log"
+        subtitle="Every question asked in this workspace. Your own conversations are under Chats in the sidebar."
         actions={
           <select
             aria-label="Filter by connection"
             value={connectionFilter ?? ''}
             onChange={(e) => set('connection', e.target.value || null)}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
+            className="rounded-lg border border-slate-200 bg-canvas px-2 py-1.5 text-sm"
           >
             <option value="">All connections</option>
             {connections.data?.map((c) => (
@@ -59,7 +59,7 @@ export function History() {
       {history.error && <Notice tone="error">{history.error.message}</Notice>}
       {history.data?.length === 0 && (
         <EmptyState title="No questions yet">
-          <Link to="/ask" className="font-medium text-blue-800 hover:underline">
+          <Link to="/ask" className="font-medium text-brand-800 hover:underline">
             Ask your first question
           </Link>
         </EmptyState>
@@ -67,14 +67,14 @@ export function History() {
 
       {history.data && history.data.length > 0 && (
         <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
-          <ul className="flex max-h-[75vh] flex-col overflow-auto rounded-xl border border-slate-200 bg-white">
+          <ul className="flex max-h-[75vh] flex-col overflow-auto rounded-2xl bg-paper shadow-[0_0_0_0.5px_rgba(255,255,255,0.08)]">
             {history.data.map((h) => (
               <li key={h.id} className="border-b border-slate-100 last:border-0">
                 <button
                   onClick={() => set('id', h.id)}
-                  className={`w-full px-4 py-3 text-left ${h.id === selectedId ? 'bg-blue-50' : 'hover:bg-slate-50'}`}
+                  className={`w-full px-4 py-3 text-left ${h.id === selectedId ? 'bg-brand-50' : 'hover:bg-slate-50'}`}
                 >
-                  <div className="line-clamp-2 text-sm text-slate-900">{h.question}</div>
+                  <div className="line-clamp-2 text-sm text-ink">{h.question}</div>
                   <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
                     <StatusBadge status={h.status} />
                     <span className="truncate">{names.get(h.connection_id) ?? 'deleted connection'}</span>
@@ -94,12 +94,22 @@ export function History() {
                 <div className="mb-4 flex items-start justify-between gap-4">
                   <h2 className="text-lg font-medium">{selected.data.question}</h2>
                   {selectedItem && (
-                    <Link
-                      to={`/ask?connection=${selectedItem.connection_id}&q=${encodeURIComponent(selected.data.question)}`}
-                      className="shrink-0 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-50"
-                    >
-                      Ask again
-                    </Link>
+                    <div className="flex shrink-0 gap-2">
+                      {selectedItem.session_id && (
+                        <Link
+                          to={`/ask?connection=${selectedItem.connection_id}&chat=${selectedItem.session_id}`}
+                          className="rounded-lg border border-slate-200 bg-canvas px-3 py-1.5 text-sm font-medium hover:bg-slate-50"
+                        >
+                          Open chat
+                        </Link>
+                      )}
+                      <Link
+                        to={`/ask?connection=${selectedItem.connection_id}&q=${encodeURIComponent(selected.data.question)}`}
+                        className="rounded-lg border border-slate-200 bg-canvas px-3 py-1.5 text-sm font-medium hover:bg-slate-50"
+                      >
+                        Ask again
+                      </Link>
+                    </div>
                   )}
                 </div>
                 <ResultView result={selected.data} />

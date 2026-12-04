@@ -78,3 +78,27 @@ async def test_execute_does_not_parse_colons_as_parameters(chinook):
 async def test_execute_rejects(chinook, sql, message):
     with pytest.raises(ConnectorError, match=message):
         await chinook.execute(sql, limit=5, timeout_s=0.5)
+
+
+@pytest.mark.parametrize(("ssl_mode", "ok"), [("disable", True), ("prefer", True), ("require", False)])
+async def test_ssl_mode_reaches_the_driver(ssl_mode, ok):
+    # The local Chinook container has no TLS, so only "require" fails.
+    connector = build_connector(ConnectionParams(**(CHINOOK | {"ssl_mode": ssl_mode})))
+    try:
+        result = await connector.test()
+    finally:
+        await connector.close()
+    assert result.ok is ok, result.message
+    if not ok:
+        assert "does not accept encrypted connections" in result.message
+
+
+async def test_queries_work_without_statement_cache():
+    # Pooler-safe settings: every statement gets a unique name and nothing is cached.
+    connector = build_connector(ConnectionParams(**CHINOOK))
+    try:
+        for _ in range(3):
+            rows = await connector.execute("SELECT 1 AS one", limit=10)
+            assert rows.rows == [[1]]
+    finally:
+        await connector.close()

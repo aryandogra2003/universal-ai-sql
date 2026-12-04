@@ -154,6 +154,7 @@ async def test_sync_survives_embedding_outage(app, client: AsyncClient):
 async def test_system_status(app, client: AsyncClient):
     owner, _ = await owner_with_workspace(client)
     status = (await client.get("/api/system/status", headers=owner)).json()
+    assert status["guardrails"] == {"max_rows": 1000, "statement_timeout_s": 30.0, "send_rows_to_llm": True}
     assert status == status | {"llm_configured": False, "llm_providers": [], "query_mode": "pipeline"}
     assert "postgres" in status["dialects"]
     assert (await client.get("/api/system/status")).status_code == 401

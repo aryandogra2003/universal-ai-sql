@@ -2,7 +2,7 @@
 
 from app.core.config import Settings
 from app.llm.base import EmbeddingProvider, LLMProvider
-from app.llm.embeddings import OllamaEmbeddings
+from app.llm.embeddings import HuggingFaceEmbedder, OllamaEmbeddings
 from app.llm.fallback import FallbackProvider
 from app.llm.openai_compat import OpenAICompatibleProvider
 from app.models.schema_embedding import EMBEDDING_DIM
@@ -54,7 +54,13 @@ def build_llm(settings: Settings) -> LLMProvider | None:
 
 
 def build_embedder(settings: Settings) -> EmbeddingProvider | None:
-    if not (settings.embeddings_enabled and settings.ollama_enabled):
+    if not settings.embeddings_enabled:
+        return None
+    if settings.embedding_provider == "huggingface":
+        return HuggingFaceEmbedder(
+            model=settings.embedding_model, dim=EMBEDDING_DIM, device=settings.embedding_device
+        )
+    if not settings.ollama_enabled:
         return None
     return OllamaEmbeddings(
         base_url=settings.ollama_base_url,

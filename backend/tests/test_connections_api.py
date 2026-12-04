@@ -23,6 +23,7 @@ async def test_create_list_delete(client: AsyncClient):
     created = r.json()
     assert "password" not in created and "password_encrypted" not in created
     assert created["schema_synced_at"] is None
+    assert created["ssl_mode"] == "prefer"  # Postgres default when none is given
 
     r = await client.get("/api/connections", headers=owner)
     assert [c["name"] for c in r.json()] == ["Chinook"]
@@ -151,3 +152,17 @@ async def test_sync_failure_is_502(client: AsyncClient):
     r = await client.post(f"/api/connections/{conn_id}/sync-schema", headers=owner)
     assert r.status_code == 502
     assert r.json()["detail"] == "Authentication failed for user 'chinook'"
+
+
+async def test_ssl_mode_is_saved_for_postgres_and_dropped_elsewhere(client: AsyncClient):
+    owner, _ = await owner_with_workspace(client)
+    r = await client.post("/api/connections", json=BODY | {"ssl_mode": "require"}, headers=owner)
+    assert r.json()["ssl_mode"] == "require"
+
+    mysql = BODY | {"name": "m", "dialect": "mysql", "port": 3307, "ssl_mode": "require"}
+    r = await client.post("/api/connections", json=mysql, headers=owner)
+    assert r.status_code == 201, r.text
+    assert r.json()["ssl_mode"] is None
+
+    r = await client.post("/api/connections", json=BODY | {"name": "x", "ssl_mode": "allow"}, headers=owner)
+    assert r.status_code == 422

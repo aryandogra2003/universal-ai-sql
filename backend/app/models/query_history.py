@@ -24,6 +24,10 @@ class QueryHistory(UUIDPrimaryKey, Base):
         ForeignKey("connections.id", ondelete="CASCADE"), index=True
     )
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # The chat this turn belongs to; deleting the chat deletes its turns (the audit log stays).
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True
+    )
 
     question: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20))  # success | error | rejected | clarification

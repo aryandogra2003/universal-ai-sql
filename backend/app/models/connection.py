@@ -27,6 +27,7 @@ class Connection(UUIDPrimaryKey, Timestamps, Base):
     database: Mapped[str] = mapped_column(String(1024))  # SQLite: file path
     username: Mapped[str] = mapped_column(String(255))
     password_encrypted: Mapped[str] = mapped_column(Text)  # Fernet token, see core/crypto.py
+    ssl_mode: Mapped[str | None] = mapped_column(String(20))  # Postgres only
 
     schema_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # SHA-256 of the last synced schema structure; a different hash means drift.

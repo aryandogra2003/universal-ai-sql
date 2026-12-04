@@ -2,7 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { api, session, wsUrl } from './client'
-import type { AuditEntry, HistoryItem, QueryResult, Step, StreamEvent, SystemStatus } from './types'
+import { chatKeys } from './chats'
+import type { AuditEntry, ChatDetail, HistoryItem, QueryResult, Step, StreamEvent, SystemStatus } from './types'
 
 const keys = {
   history: (ws: string, connectionId?: string) => ['history', ws, connectionId ?? 'all'] as const,
@@ -80,7 +81,7 @@ export function useAskStream() {
   useEffect(() => close, [])
 
   const ask = useCallback(
-    (connectionId: string, question: string) => {
+    (connectionId: string, question: string, sessionId?: string | null) => {
       close()
       setState({ ...IDLE, running: true })
       const params = new URLSearchParams({ token: session.getToken() ?? '', workspace_id: ws })
@@ -88,7 +89,8 @@ export function useAskStream() {
       socketRef.current = socket
       let finished = false
 
-      socket.onopen = () => socket.send(JSON.stringify({ connection_id: connectionId, question }))
+      socket.onopen = () =>
+        socket.send(JSON.stringify({ connection_id: connectionId, question, ...(sessionId ? { session_id: sessionId } : {}) }))
       socket.onmessage = (msg) => {
         const event = JSON.parse(msg.data) as StreamEvent
         if (event.type === 'result' || event.type === 'error') finished = true
@@ -114,8 +116,29 @@ export function useAskStream() {
           }
         })
         if (event.type === 'result') {
-          qc.setQueryData(keys.historyItem(ws, event.result.id), event.result)
+          const result = event.result
+          qc.setQueryData(keys.historyItem(ws, result.id), result)
           qc.invalidateQueries({ queryKey: ['history', ws] })
+          if (result.session_id) {
+            // Append to the open chat right away; the refetch then confirms it.
+            // A brand-new chat isn't cached yet: seed it so opening it shows this answer at once.
+            const now = new Date().toISOString()
+            qc.setQueryData<ChatDetail>(chatKeys.detail(ws, result.session_id), (old) =>
+              !old
+                ? {
+                    id: result.session_id!,
+                    connection_id: connectionId,
+                    title: question,
+                    created_at: now,
+                    updated_at: now,
+                    messages: [result],
+                  }
+                : old.messages.some((m) => m.id === result.id)
+                  ? old
+                  : { ...old, messages: [...old.messages, result] },
+            )
+            qc.invalidateQueries({ queryKey: chatKeys.all(ws) })
+          }
         }
       }
       socket.onclose = () => {

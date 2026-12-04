@@ -3,6 +3,7 @@ import { api } from '../api/client'
 import { useSystemStatus } from '../api/query'
 import type { Health } from '../api/types'
 
+/** Server and model status, shown under the user's name in the sidebar. */
 export function HealthBadge() {
   const { data, error, isLoading } = useQuery({
     queryKey: ['health'],
@@ -12,8 +13,8 @@ export function HealthBadge() {
   })
   const status = useSystemStatus()
 
-  let color = 'bg-slate-400'
-  let label = 'Checking…'
+  let color = 'bg-slate-300'
+  let label = 'Checking server'
   if (error) {
     color = 'bg-red-500'
     label = 'Server offline'
@@ -22,21 +23,21 @@ export function HealthBadge() {
     label = 'Database unavailable'
   } else if (data) {
     color = 'bg-emerald-500'
-    label = 'All systems normal'
+    label = 'Online'
   }
   const providers = status.data?.llm_providers ?? []
+  const model = status.data ? (providers.length ? providers.join(', then ') : 'no model') : null
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" title={error ? error.message : undefined}>
-      <div className="flex items-center gap-2">
-        <span className={`h-2 w-2 rounded-full ${isLoading ? 'animate-pulse' : ''} ${color}`} />
-        <span className="font-medium">{label}</span>
-      </div>
-      {status.data && (
-        <div className="mt-1 text-slate-500">
-          {providers.length ? `AI: ${providers.join(' → ')}` : 'AI: not configured'}
-        </div>
-      )}
+    <div
+      className="flex items-center gap-1.5 truncate text-xs text-slate-500"
+      title={error ? error.message : model ? `Model: ${model}` : undefined}
+    >
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isLoading ? 'animate-pulse' : ''} ${color}`} />
+      <span className="truncate">
+        {label}
+        {model && !error && `, ${model}`}
+      </span>
     </div>
   )
 }

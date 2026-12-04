@@ -79,9 +79,25 @@ Classify the user's message:
 - "data_question": it asks for information that could come from these tables.
 - "ambiguous": it is about the data but too vague to answer without guessing an important detail (which metric, which time period, which entity). Only use this when a reasonable analyst would genuinely have to ask.
 - "chit_chat": greetings, questions about you, or anything unrelated to this data.
+- "write_request": it asks to change anything: delete, insert, update, create, drop or alter data, tables or users. This system can only read data.
 
 Respond with JSON only:
-{{"intent": "data_question" | "ambiguous" | "chit_chat", "clarification": "<a short question to ask the user, if ambiguous>", "reply": "<a short friendly reply, if chit_chat>"}}"""
+{{"intent": "data_question" | "ambiguous" | "chit_chat" | "write_request", "clarification": "<a short question to ask the user, if ambiguous>", "reply": "<a short friendly reply, if chit_chat>"}}"""
+
+# Appended to INTENT_SYSTEM when the message is part of a conversation.
+INTENT_CONVERSATION = """
+
+The message continues this conversation (oldest first):
+{conversation}
+
+Judge the LATEST message in that context: a follow-up such as "and for 2023?" or an answer to your clarifying question is a data_question.
+Also return "standalone_question": the latest message rewritten as one complete question that makes sense without the conversation (keep the user's wording where possible).
+Add it to the JSON: {{..., "standalone_question": "..."}}"""
+
+SQL_HISTORY_NOTE = (
+    "Earlier questions in this conversation and the SQL that answered them follow. "
+    "The last question may refine or build on them."
+)
 
 INTERPRET_SYSTEM = """You explain SQL query results to a business user.
 Write a 1-3 sentence summary that directly answers the question using the numbers shown. Do not describe the SQL. If the result is truncated, say the figures cover the rows shown.
@@ -106,6 +122,7 @@ Workflow:
 1. Use the schema already provided; call search_schema or get_table_details only if you need more.
 2. Call run_sql with ONE SELECT query that answers the question. If it returns an error, read it, fix the query, and call run_sql again.
 3. When run_sql has returned the rows that answer the question, reply with a 1-3 sentence answer for the user (no SQL) and no further tool calls.
+Earlier turns of the conversation, if any, show previous questions and the SQL that answered them; the latest question may build on them.
 
 Rules: never modify data; use only tables and columns that exist; join via the REFERENCES relationships; include a LIMIT (at most {max_rows}) when listing rows. {dialect_hint}
 

@@ -8,6 +8,7 @@ import uuid
 from typing import Any
 
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.indexer import has_embeddings, pgvector_search
@@ -20,6 +21,7 @@ from app.core.logging import request_id_var
 from app.core.metrics import QUERIES, QUERY_LATENCY
 from app.llm import EmbeddingProvider, LLMProvider
 from app.models import AuditLog, Connection, QueryHistory, User
+from app.services.chats import load_turns, resolve_chat
 from app.services.connections import get_connector
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,7 @@ async def answer_question(
     manager: ConnectionManager,
     settings: Settings,
     emit: EventSink,
+    chat_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     if llm is None:
         raise HTTPException(
@@ -56,6 +59,9 @@ async def answer_question(
     snapshot = await load_snapshot(db, conn.id)
     if not snapshot.tables:
         raise HTTPException(status.HTTP_409_CONFLICT, "This connection's schema hasn't been synced yet")
+
+    chat = await resolve_chat(db, user=user, conn=conn, chat_id=chat_id, question=question)
+    turns = await load_turns(db, chat.id, settings.chat_context_turns) if chat_id else []
 
     connector = await get_connector(manager, conn)
     vector_search = None
@@ -93,13 +99,16 @@ async def answer_question(
     pipeline = QueryPipeline(llm, pipeline_config(settings))
     try:
         result = await pipeline.run(
-            QueryContext(question, conn.dialect, snapshot, connector, retriever), emit=emit, audit=audit
+            QueryContext(question, conn.dialect, snapshot, connector, retriever, history=turns),
+            emit=emit,
+            audit=audit,
         )
     except Exception:
         # Unexpected bug: still record what happened and give the user a clean answer.
         logger.exception("Query pipeline crashed")
         result = {
             "question": question,
+            "resolved_question": None,
             "status": "error",
             "sql": None,
             "columns": [],
@@ -125,6 +134,7 @@ async def answer_question(
         workspace_id=conn.workspace_id,
         connection_id=conn.id,
         user_id=user.id,
+        session_id=chat.id,
         question=question,
         status=result["status"],
         sql=result["sql"],
@@ -134,8 +144,9 @@ async def answer_question(
         completion_tokens=result["usage"]["completion_tokens"],
         latency_ms=int(result["usage"]["latency_ms"]),
     )
-    result = {"id": str(history.id), **result}
+    result = {"id": str(history.id), "session_id": str(chat.id), **result}
     history.result = result
+    chat.updated_at = func.now()  # most recently used chats sort first
     db.add(history)
     db.add_all(audit_rows)
     await db.commit()

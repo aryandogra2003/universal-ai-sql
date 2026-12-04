@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -30,9 +31,25 @@ class Usage:
 
 
 @dataclass(frozen=True)
+class Turn:
+    """One earlier exchange in a chat, as the model is allowed to see it.
+
+    Only the user's words, the SQL and our clarifying questions are replayed. Result rows
+    and summaries are not: they come from customer data, which could carry injected
+    instructions, and the SQL already says what was computed.
+    """
+
+    question: str
+    status: str
+    sql: str | None = None
+    clarification: str | None = None
+
+
+@dataclass(frozen=True)
 class Intent:
-    kind: Literal["data_question", "ambiguous", "chit_chat"]
+    kind: Literal["data_question", "ambiguous", "chit_chat", "write_request"]
     message: str | None = None  # clarification question or chit-chat reply
+    standalone: str | None = None  # the question rewritten without the conversation
 
 
 @dataclass(frozen=True)
@@ -47,31 +64,97 @@ class Interpretation:
     chart: dict[str, str] | None
 
 
+READ_ONLY_REPLY = (
+    "I can only read data, so I can't delete, add or change anything. "
+    "Ask me a question about the data instead, for example how many rows would match."
+)
+
+# Imperative write verbs at the start of a request. A cheap, deterministic first check that
+# runs before (and without) the model; the SQL validator is still the real guarantee.
+_WRITE_REQUEST = re.compile(
+    r"^\s*(?:please\s+|can you\s+|could you\s+)?"
+    r"(?:delete|drop|truncate|insert|update|alter|grant|revoke|"
+    r"create\s+(?:a\s+)?(?:table|index|view|database|schema|user|role))\b",
+    re.IGNORECASE,
+)
+
+
+def is_write_request(question: str) -> bool:
+    return bool(_WRITE_REQUEST.match(question))
+
+
+_SQL_IN_PROMPT_MAX = 1500  # characters of earlier SQL replayed per turn
+
+
+def render_conversation(turns: list[Turn]) -> str:
+    lines = []
+    for t in turns:
+        lines.append(f"User: {t.question}")
+        if t.status == "clarification" and t.clarification:
+            lines.append(f"Assistant asked: {t.clarification}")
+        elif t.sql:
+            lines.append(f"Assistant ran SQL: {t.sql[:_SQL_IN_PROMPT_MAX]}")
+        else:
+            lines.append(f"Assistant: (no answer, {t.status})")
+    return "\n".join(lines)
+
+
 async def analyze_intent(
-    llm: LLMProvider, usage: Usage, *, question: str, dialect: str, table_names: list[str]
+    llm: LLMProvider,
+    usage: Usage,
+    *,
+    question: str,
+    dialect: str,
+    table_names: list[str],
+    history: list[Turn] | None = None,
 ) -> Intent:
+    system = prompts.INTENT_SYSTEM.format(
+        dialect=prompts.DIALECT_LABEL.get(dialect, dialect),
+        tables=", ".join(table_names[:200]),
+    )
+    if history:
+        system += prompts.INTENT_CONVERSATION.format(conversation=render_conversation(history))
     messages: list[Message] = [
-        {
-            "role": "system",
-            "content": prompts.INTENT_SYSTEM.format(
-                dialect=prompts.DIALECT_LABEL.get(dialect, dialect),
-                tables=", ".join(table_names[:200]),
-            ),
-        },
+        {"role": "system", "content": system},
         {"role": "user", "content": question},
     ]
-    response = await llm.complete(messages, json_mode=True, max_tokens=200)
+    response = await llm.complete(messages, json_mode=True, max_tokens=300 if history else 200)
     usage.add(response)
     obj = parse_json_object(response.text) or {}
     kind = obj.get("intent")
+    standalone = str(obj.get("standalone_question") or "").strip()[:2000] or None if history else None
     if kind == "ambiguous" and obj.get("clarification"):
         return Intent("ambiguous", str(obj["clarification"]))
+    if kind == "write_request":
+        return Intent("write_request", READ_ONLY_REPLY)  # fixed text: never let the model offer to do it
     if kind == "chit_chat":
         return Intent("chit_chat", str(obj.get("reply") or "I can answer questions about your data."))
-    return Intent("data_question")  # default: unparseable output shouldn't block the question
+    # Default: unparseable output shouldn't block the question.
+    return Intent("data_question", standalone=standalone)
 
 
-def sql_messages(*, question: str, schema_text: str, dialect: str, max_rows: int) -> list[Message]:
+def history_messages(history: list[Turn] | None) -> list[Message]:
+    """Earlier answered turns as question/SQL pairs, in the same JSON shape the model answers in."""
+    answered = [t for t in history or [] if t.sql and t.status == "success"]
+    if not answered:
+        return []
+    messages: list[Message] = [{"role": "user", "content": prompts.SQL_HISTORY_NOTE}]
+    messages.append({"role": "assistant", "content": "Understood."})
+    for t in answered:
+        messages.append({"role": "user", "content": f"Question: {t.question}"})
+        answer = {"sql": t.sql[:_SQL_IN_PROMPT_MAX] if t.sql else None, "explanation": "Earlier answer."}
+        messages.append({"role": "assistant", "content": json.dumps(answer)})
+    return messages
+
+
+def sql_messages(
+    *,
+    question: str,
+    schema_text: str,
+    dialect: str,
+    max_rows: int,
+    history: list[Turn] | None = None,
+) -> list[Message]:
     system = prompts.SQL_SYSTEM.format(
         dialect=prompts.DIALECT_LABEL.get(dialect, dialect),
         dialect_hint=prompts.DIALECT_HINTS.get(dialect, ""),
@@ -81,6 +164,7 @@ def sql_messages(*, question: str, schema_text: str, dialect: str, max_rows: int
     return [
         {"role": "system", "content": system},
         *prompts.sql_few_shot(dialect),
+        *history_messages(history),
         {"role": "user", "content": f"Question: {question}"},
     ]
 

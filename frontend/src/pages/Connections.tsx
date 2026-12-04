@@ -8,8 +8,9 @@ import {
   useTestConnection,
 } from '../api/connections'
 import { useSystemStatus } from '../api/query'
-import type { Connection, ConnectionCreate, Dialect } from '../api/types'
+import type { Connection, ConnectionCreate, Dialect, SslMode } from '../api/types'
 import { Button, EmptyState, Notice, PageHeader } from '../components/ui'
+import { hostedProvider, parsePostgresUrl } from '../lib/connectionUrl'
 import { formatDateTime } from '../lib/format'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
@@ -58,7 +59,7 @@ function ConnectionRow({ connection: c }: { connection: Connection }) {
   const [confirming, setConfirming] = useState(false)
 
   return (
-    <li className="rounded-xl border border-slate-200 bg-white p-4">
+    <li className="rounded-2xl bg-paper shadow-[0_0_0_0.5px_rgba(255,255,255,0.08)] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -68,13 +69,18 @@ function ConnectionRow({ connection: c }: { connection: Connection }) {
           <div className="mt-1 truncate font-mono text-xs text-slate-500">
             {c.dialect === 'sqlite' ? c.database : `${c.username}@${c.host}:${c.port}/${c.database}`}
           </div>
+          {c.ssl_mode && (
+            <div className="mt-1 text-xs text-slate-500">
+              {SSL_MODES.find((m) => m.value === c.ssl_mode)?.short ?? c.ssl_mode}
+            </div>
+          )}
           <div className="mt-1 text-xs text-slate-500">
             {c.schema_synced_at ? `Schema synced ${formatDateTime(c.schema_synced_at)}` : 'Schema never synced'}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {c.schema_synced_at && (
-            <Link to={`/schema?connection=${c.id}`} className="text-sm font-medium text-blue-800 hover:underline">
+            <Link to={`/schema?connection=${c.id}`} className="text-sm font-medium text-brand-800 hover:underline">
               Browse schema
             </Link>
           )}
@@ -123,6 +129,13 @@ const DIALECTS: { value: Dialect; label: string; defaultPort: number }[] = [
   { value: 'sqlite', label: 'SQLite (file on the server)', defaultPort: 0 },
 ]
 
+const SSL_MODES: { value: SslMode; label: string; short: string }[] = [
+  { value: 'prefer', label: 'Encrypt if the server supports it', short: 'SSL when available' },
+  { value: 'require', label: 'Always encrypt', short: 'SSL required' },
+  { value: 'verify-full', label: 'Always encrypt and verify the certificate', short: 'SSL, certificate verified' },
+  { value: 'disable', label: 'Never encrypt', short: 'No SSL' },
+]
+
 const EMPTY: ConnectionCreate = {
   name: '',
   dialect: 'postgres',
@@ -131,6 +144,7 @@ const EMPTY: ConnectionCreate = {
   database: '',
   username: '',
   password: '',
+  ssl_mode: 'prefer',
 }
 
 // Local docker compose sample database (only offered in development builds).
@@ -142,6 +156,7 @@ const CHINOOK_SAMPLE: ConnectionCreate = {
   database: 'chinook',
   username: 'chinook',
   password: 'chinook',
+  ssl_mode: 'disable',
 }
 
 function ConnectionForm({ onDone }: { onDone: () => void }) {
@@ -149,6 +164,10 @@ function ConnectionForm({ onDone }: { onDone: () => void }) {
   const status = useSystemStatus()
   const available = new Set(status.data?.dialects ?? ['postgres'])
   const isFile = form.dialect === 'sqlite'
+  const isPostgres = form.dialect === 'postgres'
+  const provider = isPostgres ? hostedProvider(form.host) : null
+  const [urlText, setUrlText] = useState('')
+  const [urlNote, setUrlNote] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
   const test = useTestConnection()
   const create = useCreateConnection()
   const sync = useSyncSchema()
@@ -156,6 +175,30 @@ function ConnectionForm({ onDone }: { onDone: () => void }) {
   const set = <K extends keyof ConnectionCreate>(key: K, value: ConnectionCreate[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
     test.reset() // a test result only applies to the details it was run with
+  }
+
+  const setHost = (host: string) => {
+    // Hosted providers refuse unencrypted connections, so don't leave a weaker mode selected.
+    const upgrade = hostedProvider(host) && (form.ssl_mode === 'prefer' || form.ssl_mode === 'disable')
+    setForm((f) => ({ ...f, host, ...(upgrade ? { ssl_mode: 'require' as const } : {}) }))
+    test.reset()
+  }
+
+  const fillFromUrl = (raw: string) => {
+    setUrlText(raw)
+    if (!raw.trim()) return setUrlNote(null)
+    const parsed = parsePostgresUrl(raw)
+    if (!parsed.ok) return setUrlNote({ tone: 'error', text: parsed.error })
+    setForm((f) => ({ ...f, ...parsed.fields, name: f.name || parsed.provider || parsed.fields.host || '' }))
+    test.reset()
+    setUrlText('') // don't keep a copy of the password around in a second field
+    const source = parsed.provider ? `the ${parsed.provider} connection string` : 'the connection string'
+    setUrlNote({
+      tone: 'success',
+      text: parsed.fields.password
+        ? `Filled in from ${source}.`
+        : `Filled in from ${source}. Enter the password, it wasn't in the string.`,
+    })
   }
 
   const save = () =>
@@ -170,7 +213,7 @@ function ConnectionForm({ onDone }: { onDone: () => void }) {
 
   return (
     <form
-      className="mb-6 rounded-xl border border-slate-200 bg-white p-5"
+      className="mb-6 rounded-2xl bg-paper shadow-[0_0_0_0.5px_rgba(255,255,255,0.08)] p-5"
       onSubmit={(e) => {
         e.preventDefault()
         save()
@@ -203,7 +246,7 @@ function ConnectionForm({ onDone }: { onDone: () => void }) {
               setForm((f) => ({ ...f, dialect, port }))
               test.reset()
             }}
-            className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2"
+            className="mt-1 block w-full rounded-lg border border-slate-200 bg-canvas px-3 py-2"
           >
             {DIALECTS.map((d) => (
               <option key={d.value} value={d.value} disabled={!available.has(d.value)}>
@@ -223,7 +266,25 @@ function ConnectionForm({ onDone }: { onDone: () => void }) {
           />
         ) : (
           <>
-            <TextField className="sm:col-span-4" label="Host" value={form.host} onChange={(v) => set('host', v)} />
+            {isPostgres && (
+              <div className="sm:col-span-6">
+                <TextField
+                  label="Connection string (optional)"
+                  value={urlText}
+                  onChange={fillFromUrl}
+                  required={false}
+                  autoComplete="off"
+                  placeholder="postgresql://user:password@host:5432/database?sslmode=require"
+                  hint="Paste the URI from Supabase or Neon to fill in the fields below."
+                />
+                {urlNote && (
+                  <div className="mt-2">
+                    <Notice tone={urlNote.tone}>{urlNote.text}</Notice>
+                  </div>
+                )}
+              </div>
+            )}
+            <TextField className="sm:col-span-4" label="Host" value={form.host} onChange={setHost} />
             <TextField
               className="sm:col-span-2"
               label="Port"
@@ -253,6 +314,35 @@ function ConnectionForm({ onDone }: { onDone: () => void }) {
               autoComplete="new-password"
               required={false}
             />
+            {isPostgres && (
+              <label className="block text-sm sm:col-span-6">
+                <span className="font-medium text-slate-700">Encryption (SSL)</span>
+                <select
+                  value={form.ssl_mode ?? 'prefer'}
+                  onChange={(e) => set('ssl_mode', e.target.value as SslMode)}
+                  className="mt-1 block w-full rounded-lg border border-slate-200 bg-canvas px-3 py-2"
+                >
+                  {SSL_MODES.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                {provider === 'Supabase' && (
+                  <span className="mt-1 block text-xs text-slate-500">
+                    Supabase: use the Session pooler details from Connect in the dashboard. The direct
+                    db.*.supabase.co host only works over IPv6. Supabase's certificate isn't signed by a public
+                    authority, so use "Always encrypt".
+                  </span>
+                )}
+                {provider === 'Neon' && (
+                  <span className="mt-1 block text-xs text-slate-500">
+                    Neon: "Always encrypt and verify the certificate" works, and pooled (-pooler) hosts are
+                    supported. A suspended database can take a few seconds to wake on the first test.
+                  </span>
+                )}
+              </label>
+            )}
           </>
         )}
       </div>
@@ -267,7 +357,7 @@ function ConnectionForm({ onDone }: { onDone: () => void }) {
         {test.data && (
           <Notice tone={test.data.ok ? 'success' : 'error'}>
             {test.data.message}
-            {test.data.ok && ` · ${Math.round(test.data.latency_ms)} ms`}
+            {test.data.ok && ` in ${Math.round(test.data.latency_ms)} ms`}
           </Notice>
         )}
         {(test.error || create.error) && <Notice tone="error">{(test.error ?? create.error)?.message}</Notice>}
@@ -297,6 +387,7 @@ function TextField({
   autoComplete,
   required = true,
   hint,
+  placeholder,
 }: {
   label: string
   value: string
@@ -306,6 +397,7 @@ function TextField({
   autoComplete?: string
   required?: boolean
   hint?: string
+  placeholder?: string
 }) {
   return (
     <label className={`block text-sm ${className}`}>
@@ -315,8 +407,9 @@ function TextField({
         value={value}
         required={required}
         autoComplete={autoComplete}
+        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+        className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15"
       />
       {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
     </label>

@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from app.ai.llm_steps import Turn
 from app.ai.pipeline import PipelineConfig, QueryContext, QueryPipeline
 from app.ai.retriever import SchemaRetriever
 from app.connectors import ConnectionParams, build_connector
@@ -117,6 +118,39 @@ async def test_ambiguous_question_asks_for_clarification(chinook):
     assert names(result) == [("intent", "done")]
 
 
+@pytest.mark.parametrize(
+    "question",
+    ["Delete all customers from Brazil", "please DROP TABLE invoice", "Can you update every price to 0?"],
+)
+async def test_write_requests_are_refused_without_the_model(chinook, question):
+    llm = scripted([])
+    result, _, audits = await run(llm, chinook, question=question)
+    assert result["status"] == "rejected"
+    assert "only read data" in result["error"]
+    assert result["sql"] is None and audits == []
+    assert llm.calls == []  # deterministic check, no tokens spent
+
+
+async def test_model_classified_write_request_gets_the_fixed_reply(chinook):
+    # Phrasing the regex misses: the model's classification catches it, but the reply is ours,
+    # so the model can never answer "are you sure you want to delete...?".
+    llm = scripted([], intent={"intent": "write_request", "clarification": "Are you sure? Proceed?"})
+    result, _, _ = await run(llm, chinook, question="Get rid of the customers in Brazil")
+    assert result["status"] == "rejected"
+    assert "only read data" in result["error"] and "Proceed" not in result["error"]
+
+
+def test_write_request_check_does_not_catch_questions():
+    from app.ai.llm_steps import is_write_request
+
+    for q in [
+        "How many invoices were updated in 2024?",
+        "Which customers were deleted?",
+        "Create a report of sales",
+    ]:
+        assert not is_write_request(q)
+
+
 async def test_unanswerable_question(chinook):
     result, _, _ = await run(scripted([None]), chinook, question="What's the weather in Paris?")
     assert result["status"] == "clarification"
@@ -125,7 +159,7 @@ async def test_unanswerable_question(chinook):
 async def test_llm_outage_is_a_clean_error(chinook):
     result, _, _ = await run(failing("All LLM providers failed"), chinook)
     assert result["status"] == "error"
-    assert "language model is unavailable" in result["error"]
+    assert "language model could not answer" in result["error"]
     assert result["steps"][0]["status"] == "error"
 
 
@@ -181,3 +215,78 @@ async def test_agent_stops_at_step_limit(chinook):
     result, _, _ = await run(llm, chinook, mode="agent", agent_max_steps=3)
     assert result["status"] == "error"
     assert "Stopped after 3 steps" in result["error"]
+
+
+# --- conversation memory -------------------------------------------------------------
+
+EARLIER = [
+    Turn("Show sales", "clarification", clarification="For which year?"),
+    Turn("Top countries by customers?", "success", sql=TOP_COUNTRIES),
+]
+
+
+async def _with_history(llm, chinook, question, **config):
+    c = ctx(chinook, question)
+    c.history = list(EARLIER)
+    return await QueryPipeline(llm, PipelineConfig(**config)).run(c)
+
+
+async def test_clarification_answers_and_rows_stay_out_of_prompts(chinook):
+    llm = scripted(
+        [TOP_COUNTRIES],
+        intent={"intent": "data_question", "standalone_question": "Top 3 countries by customers"},
+    )
+    result = await _with_history(llm, chinook, "just the top 3")
+    assert result["resolved_question"] == "Top 3 countries by customers"
+    assert ("intent", "done") in names(result)
+    assert result["steps"][0]["detail"] == "follow-up, read as: Top 3 countries by customers"
+
+    intent_system = llm.calls[0][0][0]["content"]
+    assert "Assistant asked: For which year?" in intent_system
+    assert "Assistant ran SQL: SELECT country" in intent_system
+    sql_turns = [m["content"] for m in llm.calls[1][0]]
+    # Only answered turns are replayed to SQL generation, as question/SQL pairs.
+    assert "Question: Top countries by customers?" in sql_turns and "Question: Show sales" not in sql_turns
+    assert sql_turns[-1] == "Question: Top 3 countries by customers"
+    interpret_user = llm.calls[2][0][1]["content"]
+    assert interpret_user.startswith("Question: Top 3 countries by customers")
+
+
+async def test_unparseable_rewrite_falls_back_to_the_raw_question(chinook):
+    llm = scripted([TOP_COUNTRIES], intent={"intent": "data_question"})
+    result = await _with_history(llm, chinook, "top countries again")
+    assert result["status"] == "success" and result["resolved_question"] is None
+
+
+async def test_without_intent_retrieval_still_sees_the_previous_question(chinook):
+    seen = []
+    c = ctx(chinook, "and in Canada?")
+    c.history = list(EARLIER)
+    original = c.retriever.retrieve
+
+    async def spy(query):
+        seen.append(query)
+        return await original(query)
+
+    c.retriever.retrieve = spy
+    await QueryPipeline(scripted([TOP_COUNTRIES]), PipelineConfig(use_intent=False)).run(c)
+    assert seen == ["Top countries by customers? and in Canada?"]
+
+
+async def test_agent_mode_replays_earlier_sql(chinook):
+    seen = []
+
+    def handler(messages, _):
+        step = step_of(messages)
+        if step == "intent":
+            return json.dumps({"intent": "data_question", "standalone_question": "Top 5 countries"})
+        if step == "interpret":
+            return json.dumps({"summary": "s", "chart": {"type": "none", "x": "", "y": ""}})
+        if not seen:
+            seen.append([m["content"] for m in messages])
+            return tool_reply(("run_sql", {"sql": TOP_COUNTRIES}))
+        return tool_reply(text="Done.")
+
+    result = await _with_history(FakeLLM(handler), chinook, "top 5 instead", mode="agent")
+    assert result["status"] == "success"
+    assert any("LIMIT 3" in str(c) for c in seen[0]) and seen[0][-1] == "Top 5 countries"

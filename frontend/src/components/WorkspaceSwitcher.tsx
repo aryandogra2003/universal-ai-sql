@@ -8,64 +8,69 @@ export function WorkspaceSwitcher() {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
 
+  if (adding) {
+    return (
+      <form
+        className="flex gap-1.5 px-1"
+        onSubmit={(e) => {
+          e.preventDefault()
+          create.mutate(name, {
+            onSuccess: (ws) => {
+              setActiveId(ws.id)
+              setName('')
+              setAdding(false)
+            },
+          })
+        }}
+      >
+        <input
+          autoFocus
+          required
+          maxLength={100}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && setAdding(false)}
+          placeholder="Workspace name"
+          aria-label="New workspace name"
+          className="min-w-0 flex-1 rounded-lg bg-canvas px-2.5 py-1.5 text-sm shadow-[0_0_0_0.5px_rgba(255,255,255,0.1)] outline-none focus:shadow-[0_0_0_2px_var(--color-brand-500)]"
+        />
+        <button
+          type="submit"
+          disabled={create.isPending}
+          className="rounded-lg bg-brand-600 px-2.5 text-sm font-medium text-on-brand transition-transform active:scale-[0.97]"
+        >
+          Create
+        </button>
+        {create.error && <div className="mt-1 text-xs text-red-400">{create.error.message}</div>}
+      </form>
+    )
+  }
+
   return (
-    <div className="mb-6">
-      <label className="block text-xs font-medium uppercase tracking-wide text-slate-500" htmlFor="ws">
+    <div className="flex items-center gap-1">
+      <label className="sr-only" htmlFor="ws">
         Workspace
       </label>
       <select
         id="ws"
         value={active?.id ?? ''}
-        onChange={(e) => setActiveId(e.target.value)}
+        onChange={(e) => {
+          if (e.target.value === '__new') setAdding(true)
+          else setActiveId(e.target.value)
+        }}
         disabled={!workspaces}
-        className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
+        title={active ? `Your role: ${active.role}` : undefined}
+        className="min-w-0 flex-1 cursor-pointer truncate rounded-lg bg-transparent px-2 py-1.5 text-sm font-medium text-slate-700 hover:bg-white/[0.04]"
       >
-        {!workspaces && <option>Loading…</option>}
+        {!workspaces && <option>Loading</option>}
         {workspaces?.map((w) => (
           <option key={w.id} value={w.id}>
             {w.name}
           </option>
         ))}
+        <option value="__new">New workspace…</option>
       </select>
-      {active && <div className="mt-1 text-xs text-slate-500">Your role: {active.role}</div>}
-
-      {adding ? (
-        <form
-          className="mt-2 flex gap-1"
-          onSubmit={(e) => {
-            e.preventDefault()
-            create.mutate(name, {
-              onSuccess: (ws) => {
-                setActiveId(ws.id)
-                setName('')
-                setAdding(false)
-              },
-            })
-          }}
-        >
-          <input
-            autoFocus
-            required
-            maxLength={100}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Workspace name"
-            aria-label="New workspace name"
-            className="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm"
-          />
-          <button type="submit" disabled={create.isPending} className="rounded-md bg-blue-900 px-2 text-sm text-white">
-            Add
-          </button>
-          <button type="button" onClick={() => setAdding(false)} aria-label="Cancel" className="px-1 text-sm text-slate-500">
-            ✕
-          </button>
-        </form>
-      ) : (
-        <button onClick={() => setAdding(true)} className="mt-2 text-xs font-medium text-blue-800 hover:underline">
-          + New workspace
-        </button>
-      )}
-      {create.error && <div className="mt-1 text-xs text-red-600">{create.error.message}</div>}
+      {active && <span className="shrink-0 pr-2 text-xs text-slate-400">{active.role}</span>}
     </div>
   )
 }
