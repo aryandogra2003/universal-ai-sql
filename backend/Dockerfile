@@ -30,6 +30,7 @@ COPY --from=build --chown=app /opt/hf /opt/hf
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+COPY start.sh ./
 COPY eval ./eval
 USER app
 EXPOSE 8000
