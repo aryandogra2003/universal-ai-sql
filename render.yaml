@@ -1,0 +1,38 @@
+# Render Blueprint for the API (free web service). Values marked `sync: false` are
+# secrets: Render asks for them when the Blueprint is created; they never live in git.
+services:
+  - type: web
+    name: universal-ai-sql
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    # The free plan has no pre-deploy step, so migrations run before the server starts.
+    dockerCommand: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*' --no-server-header"
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_JSON
+        value: "true"
+      - key: APP_DATABASE_URL     # Supabase session pooler, postgresql+asyncpg://...:5432/postgres?ssl=require
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CORS_ORIGINS         # e.g. ["https://universal-ai-sql.vercel.app"]
+        sync: false
+      - key: LLM_PROVIDERS
+        value: '["groq","openrouter"]'
+      - key: OLLAMA_ENABLED
+        value: "false"
+      # The free plan has 512 MB of RAM, too little for the local embedding model.
+      # Retrieval falls back to keyword matching; small schemas are sent whole anyway.
+      - key: EMBEDDINGS_ENABLED
+        value: "false"
